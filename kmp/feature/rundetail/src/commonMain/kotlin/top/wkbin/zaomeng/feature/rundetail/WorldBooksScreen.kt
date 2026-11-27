@@ -4,13 +4,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,17 +22,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.suqi8.coui.kmp.basic.BasicComponentDefaults
 import io.github.suqi8.coui.kmp.basic.ButtonDefaults
+import io.github.suqi8.coui.kmp.basic.Card
 import io.github.suqi8.coui.kmp.basic.DropdownImpl
 import io.github.suqi8.coui.kmp.basic.EmptyState
 import io.github.suqi8.coui.kmp.basic.EmptyStateSizeType
-import io.github.suqi8.coui.kmp.basic.HorizontalDivider
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.IconButton
 import io.github.suqi8.coui.kmp.basic.LinearProgressIndicator
@@ -39,13 +38,18 @@ import io.github.suqi8.coui.kmp.basic.ListPopupColumn
 import io.github.suqi8.coui.kmp.basic.TabRow
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.TextButton
+import io.github.suqi8.coui.kmp.basic.VerticalScrollBar
+import io.github.suqi8.coui.kmp.basic.rememberScrollBarAdapter
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.Add
 import io.github.suqi8.coui.kmp.icon.extended.More
 import io.github.suqi8.coui.kmp.icon.extended.Play
+import io.github.suqi8.coui.kmp.icon.extended.Report
 import io.github.suqi8.coui.kmp.overlay.OverlayListPopup
 import io.github.suqi8.coui.kmp.preference.SwitchWithDividerPreference
 import io.github.suqi8.coui.kmp.theme.COUITheme
+import io.github.suqi8.coui.kmp.utils.overScrollVertical
+import io.github.suqi8.coui.kmp.utils.rememberCOUIFlingBehavior
 import top.wkbin.zaomeng.data.api.CreateWorldBookEntryRequest
 import top.wkbin.zaomeng.data.api.ManagedWorldBookDto
 import top.wkbin.zaomeng.data.api.ManagedWorldBookEntryDto
@@ -53,11 +57,15 @@ import top.wkbin.zaomeng.data.api.WorldBookInjectionPosition
 import top.wkbin.zaomeng.data.api.WorldBookInjectionRole
 import top.wkbin.zaomeng.data.api.WorldBookKeywordMatching
 import top.wkbin.zaomeng.ui.coui.CouiAlertDialog
+import top.wkbin.zaomeng.ui.coui.CouiCenteredContent
+import top.wkbin.zaomeng.ui.coui.CouiLoadingView
+import top.wkbin.zaomeng.ui.coui.CouiNoticeBanner
+import top.wkbin.zaomeng.ui.coui.CouiNoticeTone
 import top.wkbin.zaomeng.ui.coui.CouiPageScaffold
 import top.wkbin.zaomeng.ui.coui.CouiTextField
 import top.wkbin.zaomeng.ui.coui.CouiTopBarStyle
-import top.wkbin.zaomeng.ui.coui.couiPageScroll
 import top.wkbin.zaomeng.ui.coui.isWideWindow
+import top.wkbin.zaomeng.ui.theme.AppDimens
 
 @Composable
 internal fun WorldBooksScreen(
@@ -128,8 +136,10 @@ internal fun WorldBooksScreen(
             }
         },
     ) { scope ->
-        Box(Modifier.fillMaxSize().padding(scope.contentPadding), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
+        val topInset = scope.contentPadding.calculateTopPadding()
+        val bottomInset = scope.contentPadding.calculateBottomPadding()
+        CouiCenteredContent(modifier = Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().padding(top = topInset)) {
                 if (state.busy || exportState.exporting) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (books.size > 1 && activeBook != null) {
                     TabRow(
@@ -139,10 +149,14 @@ internal fun WorldBooksScreen(
                     )
                 }
                 if (activeBook != null) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AppDimens.screenPadding, vertical = 10.dp),
+                    ) {
                         Text(
                             activeBook.displayName(),
-                            style = COUITheme.textStyles.displayXS,
+                            style = COUITheme.textStyles.headlineS,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -150,7 +164,7 @@ internal fun WorldBooksScreen(
                             "${activeBook.scopeLabel()} · 启用 ${activeBook.entries.count { it.enabled }} / ${activeBook.entries.size} 条",
                             modifier = Modifier.padding(top = 4.dp),
                             color = COUITheme.colorScheme.labelSecondary,
-                            style = COUITheme.textStyles.bodyM,
+                            style = COUITheme.textStyles.bodyS,
                         )
                         if (activeBook.entries.isNotEmpty()) {
                             CouiTextField(
@@ -163,70 +177,94 @@ internal fun WorldBooksScreen(
                     }
                 }
                 key(activeBookSource, term) {
-                    LazyColumn(
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                        modifier = Modifier.fillMaxSize().couiPageScroll(scope),
-                    ) {
-                        if (state.error.isNotBlank()) {
-                            item(key = "load-error") {
-                                Text(state.error, color = COUITheme.colorScheme.error)
-                                TextButton(
-                                    text = "重新加载",
-                                    onClick = viewModel::loadWorldBooks,
-                                    enabled = !state.busy,
-                                    minWidth = 0.dp,
-                                )
+                    val listState = rememberLazyListState()
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        LazyColumn(
+                            state = listState,
+                            contentPadding = PaddingValues(
+                                start = AppDimens.screenPadding,
+                                top = 8.dp,
+                                end = AppDimens.screenPadding,
+                                bottom = bottomInset + 24.dp,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            flingBehavior = rememberCOUIFlingBehavior(),
+                            modifier = Modifier.fillMaxSize().overScrollVertical(),
+                        ) {
+                            if (state.error.isNotBlank()) {
+                                item(key = "load-error") {
+                                    CouiNoticeBanner(
+                                        message = state.error,
+                                        tone = CouiNoticeTone.Error,
+                                        icon = COUIIcons.Report,
+                                        actionText = "重新加载",
+                                        onAction = if (!state.busy) viewModel::loadWorldBooks else null,
+                                    )
+                                }
                             }
-                        }
-                        if (exportState.error.isNotBlank() || exportState.message.isNotBlank()) {
-                            item(key = "export-notice") {
-                                NoticeCard(
-                                    message = exportState.error.ifBlank { exportState.message },
-                                    error = exportState.error.isNotBlank(),
-                                    onDismiss = viewModel::dismissNotice,
-                                    actionLabel = if (exportState.exportedPackage != null && exportState.error.isNotBlank()) {
-                                        "重新选择位置"
-                                    } else "",
-                                    onAction = viewModel::retryExportDestination,
-                                )
+                            if (exportState.error.isNotBlank() || exportState.message.isNotBlank()) {
+                                item(key = "export-notice") {
+                                    NoticeCard(
+                                        message = exportState.error.ifBlank { exportState.message },
+                                        error = exportState.error.isNotBlank(),
+                                        onDismiss = viewModel::dismissNotice,
+                                        actionLabel = if (exportState.exportedPackage != null && exportState.error.isNotBlank()) {
+                                            "重新选择位置"
+                                        } else "",
+                                        onAction = viewModel::retryExportDestination,
+                                    )
+                                }
                             }
-                        }
-                        if (state.data == null && state.error.isBlank()) {
-                            item { Text("正在加载世界书…") }
-                        } else if (state.data != null && activeBook == null) {
-                            item {
-                                EmptyState(
-                                    title = "这个书卷没有挂载世界书。",
-                                    subtitle = "可从「导入书卷」添加独立世界书。",
-                                    sizeType = EmptyStateSizeType.Small,
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                                )
-                            }
-                        }
-                        if (activeBook != null) {
-                            if (entries.isEmpty()) {
+                            if (state.data == null && state.error.isBlank()) {
+                                item {
+                                    CouiLoadingView(
+                                        message = "正在加载世界书…",
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                                    )
+                                }
+                            } else if (state.data != null && activeBook == null) {
                                 item {
                                     EmptyState(
-                                        title = if (term.isEmpty()) "这本世界书还没有条目。" else "没有匹配的条目。",
+                                        title = "这个书卷没有挂载世界书。",
+                                        subtitle = "可从「导入书卷」添加独立世界书。",
                                         sizeType = EmptyStateSizeType.Small,
                                         modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
                                     )
                                 }
                             }
-                            items(entries, key = { "${activeBook.source}/${it.index}" }) { entry ->
-                                WorldBookEntryRow(
-                                    entry = entry,
-                                    enabled = !state.busy,
-                                    onOpen = {
-                                        viewModel.clearWorldBookError()
-                                        selectedEntrySource = activeBook.source
-                                        selectedEntryIndex = entry.index
-                                    },
-                                    onToggle = { viewModel.setWorldBookEntry(activeBook, entry.index, it) },
-                                )
-                                HorizontalDivider()
+                            if (activeBook != null) {
+                                if (entries.isEmpty()) {
+                                    item {
+                                        EmptyState(
+                                            title = if (term.isEmpty()) "这本世界书还没有条目。" else "没有匹配的条目。",
+                                            sizeType = EmptyStateSizeType.Small,
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                                        )
+                                    }
+                                }
+                                items(entries, key = { "${activeBook.source}/${it.index}" }) { entry ->
+                                    Card(Modifier.fillMaxWidth()) {
+                                        WorldBookEntryRow(
+                                            entry = entry,
+                                            enabled = !state.busy,
+                                            onOpen = {
+                                                viewModel.clearWorldBookError()
+                                                selectedEntrySource = activeBook.source
+                                                selectedEntryIndex = entry.index
+                                            },
+                                            onToggle = { viewModel.setWorldBookEntry(activeBook, entry.index, it) },
+                                        )
+                                    }
+                                }
                             }
                         }
+                        VerticalScrollBar(
+                            adapter = rememberScrollBarAdapter(listState),
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .fillMaxHeight()
+                                .padding(bottom = bottomInset),
+                        )
                     }
                 }
             }
@@ -447,7 +485,7 @@ private fun WorldBookEntryRow(
         ),
         summary = subtitle,
         enabled = enabled,
-        insideMargin = PaddingValues(horizontal = 0.dp, vertical = 10.dp),
+        insideMargin = PaddingValues(horizontal = AppDimens.cardPadding, vertical = 12.dp),
     )
 }
 

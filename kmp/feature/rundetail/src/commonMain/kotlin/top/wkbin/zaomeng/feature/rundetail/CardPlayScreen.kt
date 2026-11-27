@@ -5,15 +5,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -48,17 +51,20 @@ import io.github.suqi8.coui.kmp.basic.IconButton
 import io.github.suqi8.coui.kmp.basic.Surface
 import io.github.suqi8.coui.kmp.basic.TabRow
 import io.github.suqi8.coui.kmp.basic.Text
-import io.github.suqi8.coui.kmp.basic.TextField
-import io.github.suqi8.coui.kmp.basic.TextFieldMode
 import io.github.suqi8.coui.kmp.basic.TextButton
+import io.github.suqi8.coui.kmp.basic.VerticalScrollBar
+import io.github.suqi8.coui.kmp.basic.rememberScrollBarAdapter
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.ChevronBackward
 import io.github.suqi8.coui.kmp.icon.extended.ChevronForward
 import io.github.suqi8.coui.kmp.icon.extended.Edit
+import io.github.suqi8.coui.kmp.icon.extended.Report
 import io.github.suqi8.coui.kmp.preference.ArrowPreference
 import io.github.suqi8.coui.kmp.squircle.SquircleShape
 import io.github.suqi8.coui.kmp.theme.COUIRoundCorner
 import io.github.suqi8.coui.kmp.theme.COUITheme
+import io.github.suqi8.coui.kmp.utils.overScrollVertical
+import io.github.suqi8.coui.kmp.utils.rememberCOUIFlingBehavior
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import top.wkbin.zaomeng.data.api.CARD_GREETING_CHAR_LIMIT
@@ -69,10 +75,15 @@ import top.wkbin.zaomeng.data.api.PersonaReviewDto
 import top.wkbin.zaomeng.data.api.UpdateCardGreetingRequest
 import top.wkbin.zaomeng.data.api.expandSillyTavernNames
 import top.wkbin.zaomeng.ui.coui.CouiAlertDialog
+import top.wkbin.zaomeng.ui.coui.CouiBottomBar
+import top.wkbin.zaomeng.ui.coui.CouiCenteredContent
+import top.wkbin.zaomeng.ui.coui.CouiNoticeBanner
+import top.wkbin.zaomeng.ui.coui.CouiNoticeTone
 import top.wkbin.zaomeng.ui.coui.CouiPageContentScope
-import top.wkbin.zaomeng.ui.coui.couiPageScroll
+import top.wkbin.zaomeng.ui.coui.CouiTextField
 import top.wkbin.zaomeng.ui.graphics.decodeImageBitmap
 import top.wkbin.zaomeng.ui.roleplay.RoleplayMessageContent
+import top.wkbin.zaomeng.ui.theme.AppDimens
 
 @Composable
 internal fun CardPlayScreen(
@@ -123,142 +134,184 @@ internal fun CardPlayScreen(
     }
     val metadata = profile?.getOrNull()?.cardMetadata
 
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
+    Column(modifier.fillMaxSize()) {
         key(selectedTab) {
-            Column(Modifier.weight(1f).couiPageScroll(pageScope)) {
-                    Surface(color = COUITheme.colorScheme.backgroundWithCard) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(18.dp),
-                        ) {
-                            Surface(
-                                onClick = onAvatarClick,
-                                modifier = Modifier.size(width = 80.dp, height = 120.dp)
-                                    .semantics { contentDescription = "查看或更换头像" },
-                                shape = SquircleShape(COUIRoundCorner.Normal.M, COUIRoundCorner.Normal.Weight),
-                                color = COUITheme.colorScheme.containerThemeHalftone,
-                            ) {
-                                if (bitmap != null) {
-                                    Image(bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                                } else {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(persona.name.take(1), style = COUITheme.textStyles.displayM)
-                                    }
-                                }
-                            }
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Text(persona.name, style = COUITheme.textStyles.headlineS)
-                                if (metadata != null) {
-                                    val byline = listOf(
-                                        metadata.creator,
-                                        metadata.characterVersion.takeIf(String::isNotBlank)?.let { "版本 $it" }.orEmpty(),
-                                    ).filter(String::isNotBlank).joinToString(" · ")
-                                    if (byline.isNotBlank()) {
-                                        Text(byline, style = COUITheme.textStyles.bodyXS,
-                                            color = COUITheme.colorScheme.labelSecondary,
-                                            maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    }
-                                    if (metadata.tags.isNotEmpty()) {
-                                        Text(metadata.tags.take(3).joinToString(" · "), style = COUITheme.textStyles.buttonS,
-                                            color = COUITheme.colorScheme.primary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    }
-                                }
-                            }
-                            IconButton(onClick = onEdit) {
-                                Icon(COUIIcons.Edit, "编辑角色卡")
-                            }
-                        }
-                    }
-                    TabRow(
-                        tabs = listOf("开场", "设定", "配置"),
-                        selectedTabIndex = selectedTab,
-                        onTabSelected = { selectedTab = it },
-                    )
+            val scrollState = rememberScrollState()
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                CouiCenteredContent(modifier = Modifier.fillMaxSize()) {
                     Column(
-                        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        Modifier
+                            .fillMaxSize()
+                            .overScrollVertical()
+                            .verticalScroll(
+                                state = scrollState,
+                                flingBehavior = rememberCOUIFlingBehavior(),
+                            )
+                            .padding(
+                                top = pageScope.contentPadding.calculateTopPadding(),
+                                bottom = if (selectedTab == 0) 24.dp else pageScope.contentPadding.calculateBottomPadding() + 24.dp,
+                            ),
                     ) {
-                        if (state.error.isNotBlank() || state.message.isNotBlank()) {
-                            NoticeCard(
-                                message = state.error.ifBlank { state.message },
-                                error = state.error.isNotBlank(),
-                                onDismiss = onDismissNotice,
-                                actionLabel = if (state.error.isNotBlank() && state.exportedPackage != null) {
-                                    "重新选择位置"
-                                } else "",
-                                onAction = onRetryExportDestination,
-                            )
-                        }
-                        when (selectedTab) {
-                            0 -> CardOpeningTab(persona.name, greetingResult, greetings, pager, onRetry = { greetingRetry++ })
-                            1 -> CardSettings(
-                                persona.name, profile,
-                                onRetry = { profileRetry++ },
-                                onEditMetadata = { metadataEditor = CardSettingsEditor.Author },
-                                onEditCharacterNote = { metadataEditor = CardSettingsEditor.CharacterNote },
-                            )
-                            2 -> {
-                                Card {
-                                    CardListGroup {
-                                        item {
-                                            CardConfigAction("世界书", "卡内条目与书卷挂载的世界书", onWorldBooks)
+                        Surface(color = COUITheme.colorScheme.backgroundWithCard) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = AppDimens.screenPadding, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            ) {
+                                Surface(
+                                    onClick = onAvatarClick,
+                                    modifier = Modifier
+                                        .size(width = 80.dp, height = 120.dp)
+                                        .semantics { contentDescription = "查看或更换头像" },
+                                    shape = SquircleShape(COUIRoundCorner.Normal.M, COUIRoundCorner.Normal.Weight),
+                                    color = COUITheme.colorScheme.containerThemeHalftone,
+                                ) {
+                                    if (bitmap != null) {
+                                        Image(bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                                    } else {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(persona.name.take(1), style = COUITheme.textStyles.displayM)
                                         }
-                                        item {
-                                            CardConfigAction(
-                                                "导出",
-                                                "保存角色卡或书卷",
-                                                onExport,
-                                                enabled = !state.exporting,
+                                    }
+                                }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Text(persona.name, style = COUITheme.textStyles.headlineS)
+                                    if (metadata != null) {
+                                        val byline = listOf(
+                                            metadata.creator,
+                                            metadata.characterVersion.takeIf(String::isNotBlank)?.let { "版本 $it" }.orEmpty(),
+                                        ).filter(String::isNotBlank).joinToString(" · ")
+                                        if (byline.isNotBlank()) {
+                                            Text(
+                                                byline,
+                                                style = COUITheme.textStyles.bodyXS,
+                                                color = COUITheme.colorScheme.labelSecondary,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
                                         }
-                                        item {
-                                            CardConfigAction(
-                                                if (showManagement) "收起书卷管理" else "书卷管理",
-                                                "故事资料与高级操作",
-                                                onClick = { showManagement = !showManagement },
+                                        if (metadata.tags.isNotEmpty()) {
+                                            Text(
+                                                metadata.tags.take(3).joinToString(" · "),
+                                                style = COUITheme.textStyles.buttonS,
+                                                color = COUITheme.colorScheme.primary,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
                                         }
                                     }
                                 }
-                                if (showManagement) management()
+                                IconButton(onClick = onEdit) {
+                                    Icon(COUIIcons.Edit, "编辑角色卡")
+                                }
                             }
                         }
-                        if (selectedTab == 0) {
-                            CardOpeningActions(
-                                cardGreetings, selectedGreeting,
-                                onRead = { fullGreeting = true },
-                                onEdit = { editingGreeting = it },
-                            )
+                        TabRow(
+                            tabs = listOf("开场", "设定", "配置"),
+                            selectedTabIndex = selectedTab,
+                            onTabSelected = { selectedTab = it },
+                        )
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = AppDimens.screenPadding, vertical = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(AppDimens.itemSpacing),
+                        ) {
+                            if (state.error.isNotBlank() || state.message.isNotBlank()) {
+                                NoticeCard(
+                                    message = state.error.ifBlank { state.message },
+                                    error = state.error.isNotBlank(),
+                                    onDismiss = onDismissNotice,
+                                    actionLabel = if (state.error.isNotBlank() && state.exportedPackage != null) {
+                                        "重新选择位置"
+                                    } else "",
+                                    onAction = onRetryExportDestination,
+                                )
+                            }
+                            when (selectedTab) {
+                                0 -> CardOpeningTab(persona.name, greetingResult, greetings, pager, onRetry = { greetingRetry++ })
+                                1 -> CardSettings(
+                                    persona.name, profile,
+                                    onRetry = { profileRetry++ },
+                                    onEditMetadata = { metadataEditor = CardSettingsEditor.Author },
+                                    onEditCharacterNote = { metadataEditor = CardSettingsEditor.CharacterNote },
+                                )
+                                2 -> {
+                                    Card(Modifier.fillMaxWidth()) {
+                                        CardListGroup {
+                                            item {
+                                                CardConfigAction("世界书", "卡内条目与书卷挂载的世界书", onWorldBooks)
+                                            }
+                                            item {
+                                                CardConfigAction(
+                                                    "导出",
+                                                    "保存角色卡或书卷",
+                                                    onExport,
+                                                    enabled = !state.exporting,
+                                                )
+                                            }
+                                            item {
+                                                CardConfigAction(
+                                                    if (showManagement) "收起书卷管理" else "书卷管理",
+                                                    "故事资料与高级操作",
+                                                    onClick = { showManagement = !showManagement },
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (showManagement) management()
+                                }
+                            }
+                            if (selectedTab == 0) {
+                                CardOpeningActions(
+                                    cardGreetings, selectedGreeting,
+                                    onRead = { fullGreeting = true },
+                                    onEdit = { editingGreeting = it },
+                                )
+                            }
                         }
                     }
                 }
+                VerticalScrollBar(
+                    adapter = rememberScrollBarAdapter(scrollState),
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .padding(
+                            top = pageScope.contentPadding.calculateTopPadding(),
+                            bottom = if (selectedTab == 0) 0.dp else pageScope.contentPadding.calculateBottomPadding(),
+                        ),
+                )
             }
-            if (selectedTab == 0) {
-                Surface(color = COUITheme.colorScheme.backgroundWithCard) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
-                        if (state.cardChatError.isNotBlank()) {
-                            Text(state.cardChatError, color = COUITheme.colorScheme.error)
-                        }
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Button(
-                                onClick = onHistory,
-                                enabled = !state.startingCardChat,
-                                colors = ButtonDefaults.buttonColors(),
-                            ) { Text("会话记录") }
-                            Button(
-                                onClick = { viewModel.startCardChat(persona.name, selectedGreeting?.index) },
-                                enabled = greetingResult?.isSuccess == true && !pager.isScrollInProgress && !state.startingCardChat,
-                                modifier = Modifier.weight(1f),
-                                colors = ButtonDefaults.buttonColorsPrimary(),
-                            ) { Text(if (state.startingCardChat) "正在进入…" else "开始对话") }
-                        }
-                    }
+        }
+        if (selectedTab == 0) {
+            CouiBottomBar {
+                if (state.cardChatError.isNotBlank()) {
+                    CouiNoticeBanner(
+                        message = state.cardChatError,
+                        tone = CouiNoticeTone.Error,
+                        icon = COUIIcons.Report,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Button(
+                        onClick = onHistory,
+                        enabled = !state.startingCardChat,
+                        colors = ButtonDefaults.buttonColors(),
+                    ) { Text("会话记录") }
+                    Button(
+                        onClick = { viewModel.startCardChat(persona.name, selectedGreeting?.index) },
+                        enabled = greetingResult?.isSuccess == true && !pager.isScrollInProgress && !state.startingCardChat,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColorsPrimary(),
+                    ) { Text(if (state.startingCardChat) "正在进入…" else "开始对话") }
                 }
             }
         }
@@ -326,11 +379,12 @@ private fun CardOpeningTab(
     when {
         result == null -> CircularProgressIndicator(modifier = Modifier.size(24.dp), size = 24.dp)
         result?.isFailure == true -> {
-            Text("开场加载失败。", color = COUITheme.colorScheme.error)
-            TextButton(
-                text = "重新加载开场",
-                onClick = onRetry,
-                minWidth = 0.dp,
+            CouiNoticeBanner(
+                message = "开场加载失败。",
+                tone = CouiNoticeTone.Error,
+                icon = COUIIcons.Report,
+                actionText = "重新加载开场",
+                onAction = onRetry,
             )
         }
         greetings.isEmpty() -> Text("这张卡没有预设开场，可以直接开始对话。")
@@ -442,12 +496,11 @@ private fun GreetingEditor(
                 Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                TextField(
-                    value = fieldValue,
-                    onValueChange = { fieldValue = it },
+                CouiTextField(
+                    value = draft,
+                    onValueChange = { fieldValue = TextFieldValue(it, TextRange(it.length)) },
                     label = "开场正文",
                     modifier = Modifier.fillMaxWidth(),
-                    backgroundMode = TextFieldMode.Line,
                     singleLine = false,
                     minLines = 4,
                     maxLines = 8,
@@ -491,8 +544,13 @@ private fun CardSettings(
     when {
         result == null -> CircularProgressIndicator(modifier = Modifier.size(24.dp), size = 24.dp)
         result.isFailure -> {
-            Text("设定加载失败。", color = COUITheme.colorScheme.error)
-            TextButton(text = "重新加载设定", onClick = onRetry, minWidth = 0.dp)
+            CouiNoticeBanner(
+                message = "设定加载失败。",
+                tone = CouiNoticeTone.Error,
+                icon = COUIIcons.Report,
+                actionText = "重新加载设定",
+                onAction = onRetry,
+            )
         }
         else -> {
             val profile = result.getOrThrow()

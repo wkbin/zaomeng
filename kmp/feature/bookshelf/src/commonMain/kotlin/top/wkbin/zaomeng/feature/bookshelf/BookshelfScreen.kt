@@ -11,10 +11,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -44,13 +44,21 @@ import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.TextButton
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.Add
+import io.github.suqi8.coui.kmp.icon.extended.Info
+import io.github.suqi8.coui.kmp.icon.extended.Report
+import io.github.suqi8.coui.kmp.icon.extended.Tune
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import top.wkbin.zaomeng.backend.BackendState
 import top.wkbin.zaomeng.data.api.RunManifestDto
 import top.wkbin.zaomeng.platform.formatOneDecimal
+import top.wkbin.zaomeng.ui.coui.CouiCenteredContent
+import top.wkbin.zaomeng.ui.coui.CouiLoadingView
 import top.wkbin.zaomeng.ui.coui.CouiMotion.couiContentFade
+import top.wkbin.zaomeng.ui.coui.CouiNoticeBanner
+import top.wkbin.zaomeng.ui.coui.CouiNoticeTone
+import top.wkbin.zaomeng.ui.coui.CouiPageContentScope
+import top.wkbin.zaomeng.ui.coui.CouiPageGrid
 import top.wkbin.zaomeng.ui.coui.CouiPageScaffold
-import top.wkbin.zaomeng.ui.coui.couiPageScroll
 import top.wkbin.zaomeng.ui.coui.isWideWindow
 import top.wkbin.zaomeng.ui.format.toLocalDateTimeDisplay
 import top.wkbin.zaomeng.ui.theme.AppDimens
@@ -96,6 +104,7 @@ fun BookshelfScreen(
         ) { backendReady ->
             if (backendReady) {
                 ReadyBookshelf(
+                    scope = scope,
                     state = state,
                     onRefresh = viewModel::refresh,
                     onStopAll = viewModel::stopRunningTasks,
@@ -105,18 +114,18 @@ fun BookshelfScreen(
                     onOpenSettings = onOpenSettings,
                     onImport = onImport,
                     onOpenRun = onOpenRun,
-                    contentPadding = scope.contentPadding,
-                    modifier = Modifier.couiPageScroll(scope),
                 )
             } else {
                 when (val backendState = state.backendState) {
-                    BackendState.Idle -> BackendLoading(
+                    BackendState.Idle -> CouiLoadingView(
                         message = "正在准备本地故事工坊…",
+                        subtitle = "首次启动需要准备本地 Ktor 服务",
                         modifier = Modifier.padding(scope.contentPadding),
                     )
 
-                    is BackendState.Starting -> BackendLoading(
+                    is BackendState.Starting -> CouiLoadingView(
                         message = backendState.message,
+                        subtitle = "首次启动需要准备本地 Ktor 服务",
                         modifier = Modifier.padding(scope.contentPadding),
                     )
 
@@ -135,6 +144,7 @@ fun BookshelfScreen(
 
 @Composable
 private fun ReadyBookshelf(
+    scope: CouiPageContentScope,
     state: BookshelfUiState,
     onRefresh: () -> Unit,
     onStopAll: () -> Unit,
@@ -144,25 +154,45 @@ private fun ReadyBookshelf(
     onOpenSettings: () -> Unit,
     onImport: () -> Unit,
     onOpenRun: (String) -> Unit,
-    contentPadding: PaddingValues,
-    modifier: Modifier = Modifier,
 ) {
     val visibleRuns = state.runs
-    LazyVerticalGrid(
+    val hasNotices = state.modelConfigured == false ||
+        state.runs.any { it.status == "running" } ||
+        state.recoveredRuns.isNotEmpty() ||
+        state.error.isNotBlank()
+
+    if (!state.loadingRuns && visibleRuns.isEmpty() && !hasNotices) {
+        EmptyState(
+            title = "书架还是空的",
+            subtitle = "导入小说、造梦书卷包或 SillyTavern 角色卡。",
+            actionText = "导入书卷",
+            onActionClick = onImport,
+            sizeType = EmptyStateSizeType.Auto,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(scope.contentPadding)
+                .padding(horizontal = AppDimens.screenPadding),
+        )
+        return
+    }
+
+    CouiPageGrid(
+        scope = scope,
         columns = GridCells.Adaptive(minSize = 320.dp),
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            start = AppDimens.screenPadding,
-            top = contentPadding.calculateTopPadding() + AppDimens.screenPadding,
-            end = AppDimens.screenPadding,
-            bottom = contentPadding.calculateBottomPadding() + 104.dp,
-        ),
-        verticalArrangement = Arrangement.spacedBy(AppDimens.itemSpacing),
-        horizontalArrangement = Arrangement.spacedBy(AppDimens.itemSpacing),
+        bottomExtra = AppDimens.fabBottomClearance,
     ) {
         val activeRuns = state.runs.filter { it.status == "running" }
         if (state.modelConfigured == false) {
-            item(span = { GridItemSpan(maxLineSpan) }) { ModelRequiredCard(onOpenSettings) }
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                CouiNoticeBanner(
+                    title = "尚未配置模型",
+                    message = "配置后可提取人物并开始聊天。",
+                    tone = CouiNoticeTone.Info,
+                    icon = COUIIcons.Tune,
+                    actionText = "配置模型",
+                    onAction = onOpenSettings,
+                )
+            }
         }
         if (activeRuns.isNotEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -183,34 +213,50 @@ private fun ReadyBookshelf(
                 )
             }
         }
-
         if (state.error.isNotBlank()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                ErrorCard(
+                CouiNoticeBanner(
                     message = state.error,
-                    onRetry = onRefresh,
+                    tone = CouiNoticeTone.Error,
+                    icon = COUIIcons.Report,
+                    actionText = "重试",
+                    onAction = onRefresh,
+                    dismissText = "忽略",
                     onDismiss = onDismissError,
                 )
             }
         }
 
-        if (state.loadingRuns) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
+        when {
+            state.loadingRuns -> item(span = { GridItemSpan(maxLineSpan) }) {
                 Box(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 56.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(size = 40.dp)
                         Spacer(Modifier.height(12.dp))
-                        Text("正在整理书架…", color = COUITheme.colorScheme.labelSecondary)
+                        Text(
+                            "正在整理书架…",
+                            style = COUITheme.textStyles.bodyM,
+                            color = COUITheme.colorScheme.labelSecondary,
+                        )
                     }
                 }
             }
-        } else if (state.runs.isEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) { EmptyBookshelf(onImport) }
-        } else {
-            items(visibleRuns, key = RunManifestDto::runId) { run ->
+
+            visibleRuns.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }) {
+                EmptyState(
+                    title = "书架还是空的",
+                    subtitle = "导入小说、造梦书卷包或 SillyTavern 角色卡。",
+                    actionText = "导入书卷",
+                    onActionClick = onImport,
+                    sizeType = EmptyStateSizeType.Small,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
+                )
+            }
+
+            else -> items(visibleRuns, key = RunManifestDto::runId) { run ->
                 RunCard(run = run, onClick = { onOpenRun(run.runId) })
             }
         }
@@ -224,89 +270,53 @@ private fun RecoveredDistillationCard(
     onResume: (String) -> Unit,
     onDismiss: (String) -> Unit,
 ) {
-    Card(
-        colors = CardDefaults.defaultColors(
-            color = COUITheme.colorScheme.containerViolet,
-            contentColor = COUITheme.colorScheme.violet,
-        ),
+    CouiNoticeBanner(
+        title = "上次蒸馏被中断",
+        message = "进程退出导致任务停止，已有进度仍然保留；可以从未完成人物继续蒸馏。",
+        tone = CouiNoticeTone.Warning,
+        icon = COUIIcons.Info,
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                "上次蒸馏被中断",
-                style = COUITheme.textStyles.headlineXS,
-                fontWeight = FontWeight.SemiBold,
-                color = COUITheme.colorScheme.violet,
-            )
-            Text(
-                "进程退出导致任务停止，已有进度仍然保留；可以从未完成人物继续蒸馏。",
-                style = COUITheme.textStyles.bodyXS,
-                color = COUITheme.colorScheme.violet,
-            )
-            runs.take(3).forEach { run ->
-                val resuming = resumingRunId == run.runId
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
+        runs.take(3).forEach { run ->
+            val resuming = resumingRunId == run.runId
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = run.title,
+                    modifier = Modifier.weight(1f),
+                    style = COUITheme.textStyles.bodyM,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                TextButton(
+                    text = "忽略",
+                    onClick = { onDismiss(run.runId) },
+                    enabled = resumingRunId.isBlank(),
+                    minWidth = 0.dp,
+                    colors = ButtonDefaults.textButtonColors(textColor = COUITheme.colorScheme.violet),
+                )
+                Button(
+                    onClick = { onResume(run.runId) },
+                    enabled = resumingRunId.isBlank(),
+                    minWidth = 0.dp,
+                    colors = ButtonDefaults.buttonColorsPrimary(),
                 ) {
-                    Text(
-                        text = run.title,
-                        modifier = Modifier.weight(1f),
-                        style = COUITheme.textStyles.bodyM,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = COUITheme.colorScheme.violet,
-                    )
-                    TextButton(
-                        text = "忽略",
-                        onClick = { onDismiss(run.runId) },
-                        enabled = resumingRunId.isBlank(),
-                    )
-                    Button(
-                        onClick = { onResume(run.runId) },
-                        enabled = resumingRunId.isBlank(),
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                    ) {
-                        if (resuming) {
-                            CircularProgressIndicator(strokeWidth = 2.dp, size = 16.dp)
-                        } else {
-                            Text("继续蒸馏", style = COUITheme.textStyles.buttonM)
-                        }
+                    if (resuming) {
+                        CircularProgressIndicator(strokeWidth = 2.dp, size = 16.dp)
+                    } else {
+                        Text("继续蒸馏", style = COUITheme.textStyles.buttonM)
                     }
                 }
             }
-            if (runs.size > 3) {
-                Text(
-                    "另有 ${runs.size - 3} 本可续跑书卷",
-                    style = COUITheme.textStyles.bodyXS,
-                    color = COUITheme.colorScheme.violet,
-                )
-            }
         }
-    }
-}
-
-@Composable
-private fun ModelRequiredCard(onOpenSettings: () -> Unit) {
-    Card(
-        colors = CardDefaults.defaultColors(color = COUITheme.colorScheme.cardBackground),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = AppDimens.cardPadding, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(AppDimens.iconTextGap),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("尚未配置模型", style = COUITheme.textStyles.headlineXS)
-                Text(
-                    "配置后可提取人物并开始聊天。",
-                    style = COUITheme.textStyles.bodyXS,
-                    color = COUITheme.colorScheme.labelSecondary,
-                )
-            }
-            TextButton(
-                text = "配置模型",
-                onClick = onOpenSettings,
-                colors = ButtonDefaults.textButtonColors(textColor = COUITheme.colorScheme.primary),
+        if (runs.size > 3) {
+            Text(
+                "另有 ${runs.size - 3} 本可续跑书卷",
+                style = COUITheme.textStyles.bodyXS,
+                color = COUITheme.colorScheme.violet,
             )
         }
     }
@@ -318,36 +328,28 @@ private fun ActiveDistillationTasksCard(
     stopping: Boolean,
     onStopAll: () -> Unit,
 ) {
-    Card(
-        colors = CardDefaults.defaultColors(
-            color = COUITheme.colorScheme.containerBlue,
-            contentColor = COUITheme.colorScheme.primaryText,
-        ),
+    CouiNoticeBanner(
+        title = "后台蒸馏任务",
+        message = "${runs.size} 个任务正在后台运行；离开应用后进度仍会继续保存。",
+        tone = CouiNoticeTone.Info,
+        icon = COUIIcons.Info,
+        dismissText = if (stopping) "正在停止…" else "停止全部蒸馏",
+        onDismiss = if (stopping) null else onStopAll,
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        runs.take(3).forEach { run ->
             Text(
-                "后台蒸馏任务",
-                style = COUITheme.textStyles.headlineXS,
-                fontWeight = FontWeight.SemiBold,
-                color = COUITheme.colorScheme.primaryText,
+                "• ${run.title} · ${run.progress.message.ifBlank { "正在蒸馏" }}",
+                style = COUITheme.textStyles.bodyXS,
+                color = COUITheme.colorScheme.labelPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
+        }
+        if (runs.size > 3) {
             Text(
-                "${runs.size} 个任务正在手机后台运行；可离开应用，进度会显示在通知栏。",
-                color = COUITheme.colorScheme.primaryText,
-            )
-            runs.take(3).forEach { run ->
-                Text(
-                    "• ${run.title} · ${run.progress.message.ifBlank { "正在蒸馏" }}",
-                    style = COUITheme.textStyles.bodyXS,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (runs.size > 3) Text("另有 ${runs.size - 3} 个任务", style = COUITheme.textStyles.bodyXS)
-            TextButton(
-                text = if (stopping) "正在停止…" else "停止全部蒸馏",
-                onClick = onStopAll,
-                enabled = !stopping,
+                "另有 ${runs.size - 3} 个任务",
+                style = COUITheme.textStyles.bodyXS,
+                color = COUITheme.colorScheme.labelSecondary,
             )
         }
     }
@@ -365,12 +367,16 @@ private fun RunCard(run: RunManifestDto, onClick: () -> Unit) {
 
     Card(
         modifier = Modifier.fillMaxWidth(),
+        insideMargin = PaddingValues(AppDimens.cardPadding),
         onClick = onClick,
         colors = CardDefaults.defaultColors(color = COUITheme.colorScheme.cardBackground),
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.Top) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
                     Text(
                         text = run.title,
                         style = COUITheme.textStyles.headlineXS,
@@ -387,7 +393,10 @@ private fun RunCard(run: RunManifestDto, onClick: () -> Unit) {
                     }
                 }
                 Spacer(Modifier.width(12.dp))
-                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     if (run.betaFeature?.kind == "cross_book_crossover") {
                         TagView(
                             text = "Beta 共演",
@@ -414,7 +423,7 @@ private fun RunCard(run: RunManifestDto, onClick: () -> Unit) {
                 } else {
                     run.progress.message.ifBlank { statusDescription(run.status) }
                 },
-                style = COUITheme.textStyles.bodyXS,
+                style = COUITheme.textStyles.bodyS,
                 color = COUITheme.colorScheme.labelSecondary,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
@@ -428,20 +437,24 @@ private fun RunCard(run: RunManifestDto, onClick: () -> Unit) {
                         "来源：$sourceName"
                     },
                     style = COUITheme.textStyles.bodyXS,
-                    color = COUITheme.colorScheme.labelSecondary,
+                    color = COUITheme.colorScheme.labelTertiary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
                     text = when {
                         run.status == "running" && totalCharacters > 0 -> "$completedCharacters / $totalCharacters 位人物"
                         run.availableCharacters.isNotEmpty() -> "${run.availableCharacters.size} 位人物"
                         else -> "等待人物资料"
                     },
-                    style = COUITheme.textStyles.bodyXS,
+                    style = COUITheme.textStyles.buttonS,
                     color = COUITheme.colorScheme.primary,
                 )
                 run.novelSources.firstOrNull()?.charCount?.takeIf { it > 0 }?.let { count ->
@@ -477,89 +490,20 @@ private fun BookStatusTag(status: String) {
 }
 
 @Composable
-private fun EmptyBookshelf(onImport: () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(color = COUITheme.colorScheme.cardBackground),
-    ) {
-        EmptyState(
-            title = "书架还是空的",
-            subtitle = "导入小说、造梦书卷包或 SillyTavern 角色卡。",
-            actionText = "导入书卷",
-            onActionClick = onImport,
-            sizeType = EmptyStateSizeType.Small,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-        )
-    }
-}
-
-@Composable
-private fun ErrorCard(message: String, onRetry: () -> Unit, onDismiss: () -> Unit) {
-    Card(
-        colors = CardDefaults.defaultColors(
-            color = COUITheme.colorScheme.containerRed,
-            contentColor = COUITheme.colorScheme.red,
-        ),
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(message, color = COUITheme.colorScheme.red)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = onRetry,
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) {
-                    Text("重试", style = COUITheme.textStyles.buttonM)
-                }
-                TextButton(
-                    text = "忽略",
-                    onClick = onDismiss,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun BackendLoading(message: String, modifier: Modifier = Modifier) {
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator(size = 40.dp)
-            Spacer(Modifier.height(14.dp))
-            Text(message, style = COUITheme.textStyles.bodyXL)
-            Spacer(Modifier.height(6.dp))
-            Text(
-                "首次启动需要准备本地 Ktor 服务",
-                style = COUITheme.textStyles.bodyXS,
-                color = COUITheme.colorScheme.labelSecondary,
-            )
-        }
-    }
-}
-
-@Composable
 private fun BackendFailure(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
-    Box(modifier = modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-        Card(
-            colors = CardDefaults.defaultColors(
-                color = COUITheme.colorScheme.containerRed,
-                contentColor = COUITheme.colorScheme.red,
-            ),
-        ) {
-            Column(modifier = Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    "本地服务没有启动成功",
-                    style = COUITheme.textStyles.headlineM,
-                    fontWeight = FontWeight.SemiBold,
-                    color = COUITheme.colorScheme.red,
-                )
-                Text(message, color = COUITheme.colorScheme.red)
-                Button(
-                    onClick = onRetry,
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) {
-                    Text("重新启动", style = COUITheme.textStyles.buttonM)
-                }
-            }
+    Box(
+        modifier = modifier.fillMaxSize().padding(AppDimens.sectionSpacing),
+        contentAlignment = Alignment.Center,
+    ) {
+        CouiCenteredContent {
+            CouiNoticeBanner(
+                title = "本地服务没有启动成功",
+                message = message,
+                tone = CouiNoticeTone.Error,
+                icon = COUIIcons.Report,
+                actionText = "重新启动",
+                onAction = onRetry,
+            )
         }
     }
 }

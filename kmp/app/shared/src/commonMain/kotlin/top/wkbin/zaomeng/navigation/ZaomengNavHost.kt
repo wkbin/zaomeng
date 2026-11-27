@@ -25,6 +25,7 @@ import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDe
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import io.github.suqi8.coui.kmp.basic.Scaffold
+import io.github.suqi8.coui.kmp.basic.VerticalDivider
 import org.koin.core.parameter.parametersOf
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
@@ -431,6 +432,7 @@ fun ZaomengNavHost(
                 Row(Modifier.fillMaxSize()) {
                     if (wideLayout && atTopLevel) {
                         AppTopLevelRail(pagerState.currentPage, selectTab)
+                        VerticalDivider()
                     }
                     NavDisplay(
                         backStack = backStack,

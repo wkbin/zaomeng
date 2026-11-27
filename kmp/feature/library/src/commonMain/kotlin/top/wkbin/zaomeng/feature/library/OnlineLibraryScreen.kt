@@ -2,12 +2,12 @@ package top.wkbin.zaomeng.feature.library
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -19,23 +19,32 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.suqi8.coui.kmp.basic.Button
 import io.github.suqi8.coui.kmp.basic.ButtonDefaults
 import io.github.suqi8.coui.kmp.basic.Card
-import io.github.suqi8.coui.kmp.basic.CardDefaults
 import io.github.suqi8.coui.kmp.basic.CircularProgressIndicator
+import io.github.suqi8.coui.kmp.basic.EmptyState
+import io.github.suqi8.coui.kmp.basic.EmptyStateSizeType
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.IconButton
 import io.github.suqi8.coui.kmp.basic.LinearProgressIndicator
+import io.github.suqi8.coui.kmp.basic.TagView
+import io.github.suqi8.coui.kmp.basic.TagViewDefaults
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.Download
+import io.github.suqi8.coui.kmp.icon.extended.Info
 import io.github.suqi8.coui.kmp.icon.extended.Refresh
+import io.github.suqi8.coui.kmp.icon.extended.Report
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import top.wkbin.zaomeng.data.library.OnlineLibraryBook
 import top.wkbin.zaomeng.platform.formatNoDecimal
 import top.wkbin.zaomeng.platform.formatOneDecimal
+import top.wkbin.zaomeng.ui.coui.CouiLoadingView
+import top.wkbin.zaomeng.ui.coui.CouiNoticeBanner
+import top.wkbin.zaomeng.ui.coui.CouiNoticeTone
+import top.wkbin.zaomeng.ui.coui.CouiPageGrid
 import top.wkbin.zaomeng.ui.coui.CouiPageScaffold
 import top.wkbin.zaomeng.ui.coui.CouiTopBarStyle
-import top.wkbin.zaomeng.ui.coui.couiPageScroll
 import top.wkbin.zaomeng.ui.coui.isWideWindow
+import top.wkbin.zaomeng.ui.theme.AppDimens
 
 @Composable
 fun OnlineLibraryScreen(
@@ -66,87 +75,63 @@ fun OnlineLibraryScreen(
             }
         },
     ) { scope ->
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 380.dp),
-            modifier = Modifier.couiPageScroll(scope).padding(horizontal = 20.dp),
-            contentPadding = scope.contentPadding,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("造梦在线书卷包", style = COUITheme.textStyles.headlineM)
-                    Text(
-                        "这是已蒸馏的 .zaomeng-run.zip 包。下载并校验后会写入本机书架，不会上传你的小说或聊天数据。",
-                        style = COUITheme.textStyles.bodyM,
-                        color = COUITheme.colorScheme.labelSecondary,
+        if (state.loading && state.books.isEmpty()) {
+            CouiLoadingView(
+                message = "正在读取书卷包...",
+                modifier = Modifier.fillMaxSize().padding(scope.contentPadding),
+            )
+        } else if (!state.loading && state.books.isEmpty() && state.error.isBlank()) {
+            EmptyState(
+                title = "暂时没有可下载的在线书卷包",
+                subtitle = "可以稍后刷新重试，或从本地导入小说与书卷包。",
+                actionText = "刷新",
+                onActionClick = viewModel::refresh,
+                sizeType = EmptyStateSizeType.Auto,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(scope.contentPadding)
+                    .padding(horizontal = AppDimens.screenPadding),
+            )
+        } else {
+            CouiPageGrid(
+                scope = scope,
+                columns = GridCells.Adaptive(minSize = 360.dp),
+            ) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    CouiNoticeBanner(
+                        message = "已蒸馏的 .zaomeng-run.zip 书卷包下载校验后直接写入本机书架，不会上传你的小说或聊天数据。",
+                        tone = CouiNoticeTone.Info,
+                        icon = COUIIcons.Info,
                     )
                 }
-            }
-            if (state.loading) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        CircularProgressIndicator(size = 28.dp, strokeWidth = 2.dp)
-                        Text(
-                            "正在读取书卷包...",
-                            style = COUITheme.textStyles.bodyM,
-                            color = COUITheme.colorScheme.labelSecondary,
+                if (state.error.isNotBlank()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        CouiNoticeBanner(
+                            message = state.error,
+                            tone = CouiNoticeTone.Error,
+                            icon = COUIIcons.Report,
+                            actionText = "重试",
+                            onAction = if (state.importingBookId.isBlank()) viewModel::refresh else null,
                         )
                     }
                 }
-            }
-            if (state.error.isNotBlank()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Card(
-                        colors = CardDefaults.defaultColors(
-                            color = COUITheme.colorScheme.error,
-                            contentColor = COUITheme.colorScheme.onError,
-                        ),
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth().padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Text(
-                                state.error,
-                                style = COUITheme.textStyles.bodyM,
-                                color = COUITheme.colorScheme.onError,
-                            )
-                            Button(
-                                onClick = viewModel::refresh,
-                                enabled = state.importingBookId.isBlank(),
-                                minWidth = 0.dp,
-                            ) {
-                                Text("重试", style = COUITheme.textStyles.buttonM)
-                            }
-                        }
+                if (state.loading) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
                 }
-            }
-            if (!state.loading && state.books.isEmpty() && state.error.isBlank()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        "暂时没有可下载的在线书卷包。",
-                        style = COUITheme.textStyles.bodyM,
-                        color = COUITheme.colorScheme.labelSecondary,
+                items(state.books, key = OnlineLibraryBook::id) { book ->
+                    OnlineLibraryBookCard(
+                        book = book,
+                        importing = state.importingBookId == book.id,
+                        installedVersion = state.installedVersions[book.id].orEmpty(),
+                        downloadedBytes = state.downloadedBytes,
+                        downloadTotalBytes = state.downloadTotalBytes,
+                        enabled = state.importingBookId.isBlank(),
+                        onImport = { viewModel.importBook(book) },
+                        onCancel = viewModel::cancelImport,
                     )
                 }
-            }
-            items(state.books, key = OnlineLibraryBook::id) { book ->
-                OnlineLibraryBookCard(
-                    book = book,
-                    importing = state.importingBookId == book.id,
-                    installedVersion = state.installedVersions[book.id].orEmpty(),
-                    downloadedBytes = state.downloadedBytes,
-                    downloadTotalBytes = state.downloadTotalBytes,
-                    enabled = state.importingBookId.isBlank(),
-                    onImport = { viewModel.importBook(book) },
-                    onCancel = viewModel::cancelImport,
-                )
             }
         }
     }
@@ -163,23 +148,51 @@ private fun OnlineLibraryBookCard(
     onImport: () -> Unit,
     onCancel: () -> Unit,
 ) {
+    val updateAvailable = installedVersion.isNotBlank() && isPackageVersionNewer(book.version, installedVersion)
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().padding(AppDimens.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(book.title, style = COUITheme.textStyles.headlineXS)
-            val metadata = buildList {
-                if (book.createdBy.isNotBlank()) add(book.createdBy)
-                if (book.version.isNotBlank()) add("v${book.version}")
-                if (book.sizeBytes > 0) add(readableLibrarySize(book.sizeBytes))
-            }.joinToString(" · ")
-            if (metadata.isNotBlank()) {
-                Text(
-                    metadata,
-                    style = COUITheme.textStyles.bodyXS,
-                    color = COUITheme.colorScheme.labelSecondary,
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(book.title, style = COUITheme.textStyles.headlineXS)
+                    val metadata = buildList {
+                        if (book.createdBy.isNotBlank()) add(book.createdBy)
+                        if (book.version.isNotBlank()) add("v${book.version}")
+                        if (book.sizeBytes > 0) add(readableLibrarySize(book.sizeBytes))
+                    }.joinToString(" · ")
+                    if (metadata.isNotBlank()) {
+                        Text(
+                            metadata,
+                            style = COUITheme.textStyles.bodyXS,
+                            color = COUITheme.colorScheme.labelSecondary,
+                        )
+                    }
+                }
+                if (installedVersion.isNotBlank()) {
+                    TagView(
+                        text = if (updateAvailable) "可更新 · v$installedVersion" else "已安装 · v$installedVersion",
+                        colors = if (updateAvailable) {
+                            TagViewDefaults.tagViewColors(
+                                containerColor = COUITheme.colorScheme.containerThemeHalftone,
+                                contentColor = COUITheme.colorScheme.primaryText,
+                            )
+                        } else {
+                            TagViewDefaults.tagViewColors(
+                                containerColor = COUITheme.colorScheme.containerGreen,
+                                contentColor = COUITheme.colorScheme.green,
+                            )
+                        },
+                    )
+                }
             }
             if (book.summary.isNotBlank()) {
                 Text(book.summary, style = COUITheme.textStyles.bodyM)
@@ -189,18 +202,6 @@ private fun OnlineLibraryBookCard(
                     book.releaseNotes,
                     style = COUITheme.textStyles.bodyXS,
                     color = COUITheme.colorScheme.labelSecondary,
-                )
-            }
-            if (installedVersion.isNotBlank()) {
-                val updateAvailable = isPackageVersionNewer(book.version, installedVersion)
-                Text(
-                    if (updateAvailable) "已安装 v$installedVersion，可更新至 v${book.version}" else "已安装 v$installedVersion，已是最新版本",
-                    style = COUITheme.textStyles.bodyXS,
-                    color = if (updateAvailable) {
-                        COUITheme.colorScheme.primary
-                    } else {
-                        COUITheme.colorScheme.labelSecondary
-                    },
                 )
             }
             Button(
@@ -217,7 +218,7 @@ private fun OnlineLibraryBookCard(
                 Text(
                     when {
                         importing -> "下载并导入中..."
-                        installedVersion.isNotBlank() && isPackageVersionNewer(book.version, installedVersion) -> "更新为新副本"
+                        updateAvailable -> "更新为新副本"
                         installedVersion.isNotBlank() -> "再次导入新副本"
                         else -> "下载并导入"
                     },

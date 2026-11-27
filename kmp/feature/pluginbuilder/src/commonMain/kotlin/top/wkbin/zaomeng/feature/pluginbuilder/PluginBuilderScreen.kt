@@ -2,18 +2,16 @@ package top.wkbin.zaomeng.feature.pluginbuilder
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -43,6 +41,8 @@ import io.github.suqi8.coui.kmp.basic.TextButton
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.Create
 import io.github.suqi8.coui.kmp.icon.extended.Delete
+import io.github.suqi8.coui.kmp.icon.extended.Info
+import io.github.suqi8.coui.kmp.icon.extended.Report
 import io.github.suqi8.coui.kmp.icon.extended.Tasks
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import org.koin.compose.viewmodel.koinViewModel
@@ -57,11 +57,15 @@ import top.wkbin.zaomeng.data.api.PluginRuleDraft
 import top.wkbin.zaomeng.data.api.PluginRuleEvent
 import top.wkbin.zaomeng.platform.rememberFileExporter
 import top.wkbin.zaomeng.ui.coui.CouiAlertDialog
+import top.wkbin.zaomeng.ui.coui.CouiBottomBar
+import top.wkbin.zaomeng.ui.coui.CouiNoticeBanner
+import top.wkbin.zaomeng.ui.coui.CouiNoticeTone
+import top.wkbin.zaomeng.ui.coui.CouiPageList
 import top.wkbin.zaomeng.ui.coui.CouiPageScaffold
 import top.wkbin.zaomeng.ui.coui.CouiTextField
 import top.wkbin.zaomeng.ui.coui.CouiTopBarStyle
-import top.wkbin.zaomeng.ui.coui.couiPageScroll
 import top.wkbin.zaomeng.ui.coui.isWideWindow
+import top.wkbin.zaomeng.ui.theme.AppDimens
 
 @Composable
 fun PluginBuilderScreen(
@@ -87,26 +91,66 @@ fun PluginBuilderScreen(
         onBack = onBack,
         topBarStyle = CouiTopBarStyle.Small,
         wide = isWideWindow(),
+        actions = {
+            TextButton(
+                text = "plugin.json",
+                onClick = { showManifest = true },
+                enabled = state.validation?.manifestJson?.isNotBlank() == true,
+                minWidth = 0.dp,
+            )
+        },
+        bottomBar = {
+            CouiBottomBar {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Button(
+                        onClick = viewModel::prepareExport,
+                        modifier = Modifier.weight(1f),
+                        enabled = state.validation?.valid == true && !state.validating && !state.working,
+                    ) {
+                        Text("导出分享")
+                    }
+                    Button(
+                        onClick = viewModel::installForTesting,
+                        modifier = Modifier.weight(1f),
+                        enabled = state.validation?.valid == true && !state.validating && !state.working,
+                        colors = ButtonDefaults.buttonColorsPrimary(),
+                    ) {
+                        if (state.working) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), size = 18.dp, strokeWidth = 2.dp)
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Text("安装到本机试用")
+                    }
+                }
+            }
+        },
     ) { scope ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .couiPageScroll(scope)
-                .padding(scope.contentPadding),
-            contentAlignment = Alignment.TopCenter,
+        CouiPageList(
+            scope = scope,
+            horizontalPadding = AppDimens.screenPadding,
+            verticalArrangement = Arrangement.spacedBy(AppDimens.itemSpacing),
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().widthIn(max = 920.dp).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
+            item(key = "ai_draft") {
                 AiDraftCard(
                     idea = state.idea,
                     generating = state.generating,
                     onIdeaChange = viewModel::updateIdea,
                     onGenerate = viewModel::generateFromIdea,
                 )
-                BuilderIntroCard()
+            }
+            item(key = "intro") {
+                CouiNoticeBanner(
+                    title = "先描述玩法，再决定实现",
+                    message = "不用先理解插件分类。AI 会把你的创意转换成安全的 Plugin API 2 草稿，并在安装前由真实运行时检查。",
+                    tone = CouiNoticeTone.Accent,
+                    icon = COUIIcons.Tasks,
+                )
+            }
 
+            item(key = "basic_info") {
                 SectionCard("完善插件资料", "AI 生成后仍可自由修改；插件 ID 会根据名称自动生成。") {
                     BuilderField(
                         value = state.draft.name,
@@ -138,7 +182,9 @@ fun PluginBuilderScreen(
                         minLines = 2,
                     )
                 }
+            }
 
+            item(key = "prompt_details") {
                 SectionCard("调整玩法细节", "用自然语言继续打磨玩法；变量标签可把用户草稿或设置值带进提示词。") {
                     BuilderField(
                         value = state.draft.title,
@@ -175,7 +221,9 @@ fun PluginBuilderScreen(
                         }
                     }
                 }
+            }
 
+            item(key = "advanced_runtime") {
                 AdvancedRuntimeSection(
                     expanded = showAdvanced,
                     template = state.draft.template,
@@ -184,11 +232,15 @@ fun PluginBuilderScreen(
                     onTemplateChange = viewModel::updateTemplate,
                     onActionModeChange = viewModel::updateActionMode,
                 )
+            }
 
-                if (state.draft.rules.isNotEmpty()) {
+            if (state.draft.rules.isNotEmpty()) {
+                item(key = "rules") {
                     RuleChainSection(state.draft.rules)
                 }
+            }
 
+            item(key = "settings") {
                 SettingsSection(
                     settings = state.draft.settings,
                     onAdd = viewModel::addSetting,
@@ -198,42 +250,32 @@ fun PluginBuilderScreen(
                     onDefaultChange = viewModel::updateSettingDefault,
                     onOptionsChange = viewModel::updateSettingOptions,
                 )
+            }
 
+            item(key = "validation") {
                 ValidationSection(state.validation, state.validating)
+            }
 
-                if (state.error.isNotBlank()) {
-                    StatusCard(state.error, error = true)
-                }
-                if (state.message.isNotBlank()) {
-                    StatusCard(state.message, error = false)
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Button(
-                        onClick = viewModel::installForTesting,
-                        enabled = state.validation?.valid == true && !state.validating && !state.working,
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                    ) {
-                        if (state.working) {
-                            CircularProgressIndicator(modifier = Modifier.width(18.dp), strokeWidth = 2.dp)
-                            Spacer(Modifier.width(8.dp))
-                        }
-                        Text("安装到本机试用")
-                    }
-                    Button(
-                        onClick = viewModel::prepareExport,
-                        enabled = state.validation?.valid == true && !state.validating && !state.working,
-                    ) { Text("导出分享") }
-                    TextButton(
-                        text = "查看 plugin.json",
-                        onClick = { showManifest = true },
-                        enabled = state.validation?.manifestJson?.isNotBlank() == true,
+            if (state.error.isNotBlank()) {
+                item(key = "error") {
+                    CouiNoticeBanner(
+                        message = state.error,
+                        tone = CouiNoticeTone.Error,
+                        icon = COUIIcons.Report,
                     )
                 }
+            }
+            if (state.message.isNotBlank()) {
+                item(key = "message") {
+                    CouiNoticeBanner(
+                        message = state.message,
+                        tone = CouiNoticeTone.Info,
+                        icon = COUIIcons.Info,
+                    )
+                }
+            }
+
+            item(key = "security_note") {
                 Text(
                     "安装或导出的插件只包含声明式 JSON 和说明文件，不会携带或执行 Python、JAR、JavaScript 等任意代码。",
                     style = COUITheme.textStyles.bodyXS,
@@ -266,19 +308,22 @@ private fun AiDraftCard(
     onGenerate: () -> Unit,
 ) {
     Card(
-        cornerRadius = 16.dp,
         insideMargin = PaddingValues(0.dp),
         colors = CardDefaults.defaultColors(color = COUITheme.colorScheme.containerThemeHalftone),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            modifier = Modifier.fillMaxWidth().padding(AppDimens.cardPadding),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(COUIIcons.Create, contentDescription = null)
+                Icon(COUIIcons.Create, contentDescription = null, tint = COUITheme.colorScheme.primary)
                 Column {
                     Text("一句话生成插件", style = COUITheme.textStyles.headlineXS, fontWeight = FontWeight.SemiBold)
-                    Text("先说你想怎么玩，AI 会自动设计实现方式、提示词和设置项。", style = COUITheme.textStyles.bodyXS)
+                    Text(
+                        "先说你想怎么玩，AI 会自动设计实现方式、提示词和设置项。",
+                        style = COUITheme.textStyles.bodyXS,
+                        color = COUITheme.colorScheme.labelSecondary,
+                    )
                 }
             }
             BuilderField(
@@ -291,12 +336,16 @@ private fun AiDraftCard(
                 maxLines = 5,
                 enabled = !generating,
             )
-            Button(onClick = onGenerate, enabled = idea.isNotBlank() && !generating) {
+            Button(
+                onClick = onGenerate,
+                enabled = idea.isNotBlank() && !generating,
+                colors = ButtonDefaults.buttonColorsPrimary(),
+            ) {
                 if (generating) {
-                    CircularProgressIndicator(modifier = Modifier.width(18.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), size = 18.dp, strokeWidth = 2.dp)
                     Spacer(Modifier.width(8.dp))
                 }
-                Text(if (generating) "正在设计插件" else "AI 帮我生成")
+                Text(if (generating) "正在设计插件…" else "AI 帮我生成")
             }
         }
     }
@@ -413,9 +462,11 @@ private fun AdvancedRuntimeSection(
     onActionModeChange: (PluginBuilderActionMode) -> Unit,
 ) {
     SectionCard("高级设置", "AI 已推断实现方式；通常无需调整，只有熟悉插件机制时再修改。") {
-        Button(onClick = onToggle) {
-            Text(if (expanded) "收起高级设置" else "查看高级设置")
-        }
+        TextButton(
+            text = if (expanded) "收起高级设置" else "查看高级设置",
+            onClick = onToggle,
+            minWidth = 0.dp,
+        )
         if (expanded) {
             Text("触发方式", style = COUITheme.textStyles.buttonM)
             Row(
@@ -451,43 +502,20 @@ private fun AdvancedRuntimeSection(
 }
 
 @Composable
-private fun BuilderIntroCard() {
-    Card(
-        cornerRadius = 16.dp,
-        insideMargin = PaddingValues(0.dp),
-        colors = CardDefaults.defaultColors(color = COUITheme.colorScheme.containerThemeHalftone),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(18.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Icon(COUIIcons.Tasks, contentDescription = null)
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("先描述玩法，再决定实现", fontWeight = FontWeight.SemiBold)
-                Text(
-                    "不用先理解插件分类。AI 会把你的创意转换成安全的 Plugin API 2 草稿，并在安装前由真实运行时检查。",
-                    style = COUITheme.textStyles.bodyXS,
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun SectionCard(title: String, subtitle: String, content: @Composable ColumnScope.() -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 16.dp,
         insideMargin = PaddingValues(0.dp),
         colors = CardDefaults.defaultColors(color = COUITheme.colorScheme.cardBackground),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            modifier = Modifier.fillMaxWidth().padding(AppDimens.cardPadding),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(title, style = COUITheme.textStyles.headlineXS, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, style = COUITheme.textStyles.bodyXS, color = COUITheme.colorScheme.labelSecondary)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, style = COUITheme.textStyles.headlineXS, fontWeight = FontWeight.SemiBold)
+                Text(subtitle, style = COUITheme.textStyles.bodyXS, color = COUITheme.colorScheme.labelSecondary)
+            }
             HorizontalDivider()
             content()
         }
@@ -516,7 +544,11 @@ private fun SettingsSection(
 ) {
     SectionCard("可调设置（可选）", "添加后，用户可以在插件页调整这些值，并通过变量标签写入提示词。") {
         if (settings.isEmpty()) {
-            Text("当前没有设置项。简单插件可以直接跳过。", color = COUITheme.colorScheme.labelSecondary)
+            Text(
+                "当前没有设置项。简单插件可以直接跳过。",
+                style = COUITheme.textStyles.bodyS,
+                color = COUITheme.colorScheme.labelSecondary,
+            )
         }
         settings.forEachIndexed { index, setting ->
             Card(
@@ -591,7 +623,9 @@ private fun SettingsSection(
                 }
             }
         }
-        Button(onClick = onAdd) { Text("添加设置项") }
+        Button(onClick = onAdd, colors = ButtonDefaults.buttonColors()) {
+            Text("添加设置项")
+        }
     }
 }
 
@@ -610,7 +644,7 @@ private fun ValidationSection(validation: PluginBuilderValidationDto?, validatin
     SectionCard("实时检查与权限", "最终结果由 App 内同一套声明式运行时校验。") {
         if (validating) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                CircularProgressIndicator(modifier = Modifier.width(18.dp), strokeWidth = 2.dp)
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), size = 18.dp, strokeWidth = 2.dp)
                 Text("正在检查…")
             }
         }
@@ -635,7 +669,11 @@ private fun ValidationSection(validation: PluginBuilderValidationDto?, validatin
             validation.permissions.forEach { permission -> PermissionRow(permission) }
         }
         if (validation.filename.isNotBlank()) {
-            Text("导出文件：${validation.filename}", style = COUITheme.textStyles.bodyXS)
+            Text(
+                "导出文件：${validation.filename}",
+                style = COUITheme.textStyles.bodyXS,
+                color = COUITheme.colorScheme.labelSecondary,
+            )
         }
     }
 }
@@ -646,22 +684,6 @@ private fun PermissionRow(permission: PluginBuilderPermissionDto) {
         Text(permission.title, fontWeight = FontWeight.Medium)
         Text(permission.reason, style = COUITheme.textStyles.bodyXS, color = COUITheme.colorScheme.labelSecondary)
         Text(permission.permission, style = COUITheme.textStyles.description, fontFamily = FontFamily.Monospace)
-    }
-}
-
-@Composable
-private fun StatusCard(message: String, error: Boolean) {
-    Card(
-        insideMargin = PaddingValues(0.dp),
-        colors = CardDefaults.defaultColors(
-            color = if (error) COUITheme.colorScheme.errorTextBg else COUITheme.colorScheme.containerThemeHalftone,
-        ),
-    ) {
-        Text(
-            message,
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
-            color = if (error) COUITheme.colorScheme.error else COUITheme.colorScheme.primaryText,
-        )
     }
 }
 

@@ -3,14 +3,18 @@ package top.wkbin.zaomeng.feature.cards
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -26,7 +30,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.suqi8.coui.kmp.basic.Button
 import io.github.suqi8.coui.kmp.basic.Card
-import io.github.suqi8.coui.kmp.basic.CardDefaults
 import io.github.suqi8.coui.kmp.basic.Chip
 import io.github.suqi8.coui.kmp.basic.CircularProgressIndicator
 import io.github.suqi8.coui.kmp.basic.DropdownImpl
@@ -35,15 +38,18 @@ import io.github.suqi8.coui.kmp.basic.EmptyStateSizeType
 import io.github.suqi8.coui.kmp.basic.FloatingActionButton
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.IconButton
+import io.github.suqi8.coui.kmp.basic.LinearProgressIndicator
 import io.github.suqi8.coui.kmp.basic.ListPopupColumn
 import io.github.suqi8.coui.kmp.basic.TabRow
 import io.github.suqi8.coui.kmp.basic.Text
-import io.github.suqi8.coui.kmp.basic.TextButton
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.Add
 import io.github.suqi8.coui.kmp.icon.extended.Create
 import io.github.suqi8.coui.kmp.icon.extended.Delete
+import io.github.suqi8.coui.kmp.icon.extended.ExpandMore
+import io.github.suqi8.coui.kmp.icon.extended.Info
 import io.github.suqi8.coui.kmp.icon.extended.Refresh
+import io.github.suqi8.coui.kmp.icon.extended.Report
 import io.github.suqi8.coui.kmp.overlay.OverlayListPopup
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import kotlinx.serialization.json.contentOrNull
@@ -51,11 +57,15 @@ import kotlinx.serialization.json.jsonPrimitive
 import top.wkbin.zaomeng.data.ReusableCardKind
 import top.wkbin.zaomeng.data.api.ReusableCardDto
 import top.wkbin.zaomeng.ui.coui.CouiAlertDialog
+import top.wkbin.zaomeng.ui.coui.CouiLoadingView
+import top.wkbin.zaomeng.ui.coui.CouiNoticeBanner
+import top.wkbin.zaomeng.ui.coui.CouiNoticeTone
+import top.wkbin.zaomeng.ui.coui.CouiPageGrid
 import top.wkbin.zaomeng.ui.coui.CouiPageScaffold
 import top.wkbin.zaomeng.ui.coui.CouiTextField
 import top.wkbin.zaomeng.ui.coui.CouiTopBarStyle
-import top.wkbin.zaomeng.ui.coui.couiGridScroll
 import top.wkbin.zaomeng.ui.coui.isWideWindow
+import top.wkbin.zaomeng.ui.theme.AppDimens
 
 private val cardKinds = listOf(
     ReusableCardKind.Scene,
@@ -76,7 +86,7 @@ fun CardLibraryScreen(
         title = "创作资料库",
         topBarStyle = CouiTopBarStyle.Small,
         contentTopSpacing = 8.dp,
-        contentBottomSpacing = 80.dp,
+        contentBottomSpacing = 0.dp,
         onBack = if (showBackButton) onBack else null,
         wide = isWideWindow(),
         actions = {
@@ -135,76 +145,79 @@ fun CardLibraryScreen(
             )
         }
 
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 380.dp),
-            modifier = Modifier.couiGridScroll(scope).padding(horizontal = 16.dp),
-            contentPadding = scope.contentPadding,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (state.error.isNotBlank() || state.message.isNotBlank()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Card(
-                        colors = CardDefaults.defaultColors(
-                            color = if (state.error.isNotBlank()) {
-                                COUITheme.colorScheme.errorTextBg
-                            } else {
-                                COUITheme.colorScheme.cardBackground
-                            },
-                            contentColor = if (state.error.isNotBlank()) {
-                                COUITheme.colorScheme.error
-                            } else {
-                                COUITheme.colorScheme.labelPrimary
-                            },
-                        ),
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                state.error.ifBlank { state.message },
-                                style = COUITheme.textStyles.bodyM,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(
-                                text = "知道了",
-                                onClick = viewModel::dismissNotice,
-                                minWidth = 0.dp,
-                                textStyle = COUITheme.textStyles.bodyM,
+        when {
+            state.loading && state.cards.isEmpty() -> {
+                CouiLoadingView(
+                    message = "正在加载${state.kind.displayName}…",
+                    modifier = Modifier.fillMaxSize().padding(scope.contentPadding),
+                )
+            }
+
+            !state.loading && state.cards.isEmpty() && state.error.isBlank() && state.message.isBlank() -> {
+                EmptyState(
+                    title = "还没有${state.kind.displayName}",
+                    subtitle = if (state.kind == ReusableCardKind.Opening) {
+                        "新建一个预设，把会话模式、人物与卡片组合保存下来。"
+                    } else {
+                        "可以手动新建，也可以用右上角的生成按钮起草一张。"
+                    },
+                    actionText = "新建${state.kind.displayName}",
+                    onActionClick = viewModel::createCard,
+                    sizeType = EmptyStateSizeType.Auto,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(scope.contentPadding)
+                        .padding(horizontal = AppDimens.screenPadding),
+                )
+            }
+
+            else -> {
+                CouiPageGrid(
+                    scope = scope,
+                    columns = GridCells.Adaptive(minSize = 360.dp),
+                    bottomExtra = AppDimens.fabBottomClearance,
+                ) {
+                    if (state.error.isNotBlank() || state.message.isNotBlank()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            val isError = state.error.isNotBlank()
+                            CouiNoticeBanner(
+                                message = state.error.ifBlank { state.message },
+                                tone = if (isError) CouiNoticeTone.Error else CouiNoticeTone.Info,
+                                icon = if (isError) COUIIcons.Report else COUIIcons.Info,
+                                dismissText = "知道了",
+                                onDismiss = viewModel::dismissNotice,
                             )
                         }
                     }
-                }
-            }
-            if (state.loading) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
+                    if (state.loading) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
                     }
-                }
-            } else if (state.cards.isEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    EmptyState(
-                        title = "还没有${state.kind.displayName}",
-                        subtitle = if (state.kind == ReusableCardKind.Opening) {
-                            "新建一个预设，把会话模式、人物与卡片组合保存下来。"
-                        } else {
-                            "可以手动新建，也可以用右上角的生成按钮起草一张。"
-                        },
-                        sizeType = EmptyStateSizeType.Small,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                    )
-                }
-            } else {
-                items(state.cards, key = ReusableCardDto::cardId) { card ->
-                    ReusableCardRow(
-                        kind = state.kind,
-                        card = card,
-                        deleting = state.deletingCardId == card.cardId,
-                        onEdit = { viewModel.editCard(card) },
-                        onDelete = { pendingDelete = card },
-                    )
+                    if (state.cards.isEmpty() && !state.loading) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            EmptyState(
+                                title = "还没有${state.kind.displayName}",
+                                subtitle = if (state.kind == ReusableCardKind.Opening) {
+                                    "新建一个预设，把会话模式、人物与卡片组合保存下来。"
+                                } else {
+                                    "可以手动新建，也可以用右上角的生成按钮起草一张。"
+                                },
+                                sizeType = EmptyStateSizeType.Small,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                            )
+                        }
+                    } else {
+                        items(state.cards, key = ReusableCardDto::cardId) { card ->
+                            ReusableCardRow(
+                                kind = state.kind,
+                                card = card,
+                                deleting = state.deletingCardId == card.cardId,
+                                onEdit = { viewModel.editCard(card) },
+                                onDelete = { pendingDelete = card },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -346,6 +359,7 @@ private fun CardEditorDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OpeningModeSelector(
     selected: String,
@@ -353,11 +367,19 @@ private fun OpeningModeSelector(
     onSelected: (String) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("会话模式 *", style = COUITheme.textStyles.bodyXS)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "会话模式 *",
+            style = COUITheme.textStyles.bodyXS,
+            color = COUITheme.colorScheme.labelSecondary,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             listOf("observe" to "旁观", "act" to "扮演", "insert" to "入场").forEach { (value, label) ->
+                val isSelected = selected == value
                 Chip(
-                    selected = selected == value,
+                    selected = isSelected,
                     onClick = { onSelected(value) },
                     enabled = enabled,
                     label = label,
@@ -381,7 +403,11 @@ private fun ReusableCardSelector(
     val options = listOf("不使用${kind.displayName}" to "") +
         cards.map { it.cardTitle(kind) to it.cardId }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, style = COUITheme.textStyles.bodyXS)
+        Text(
+            label,
+            style = COUITheme.textStyles.bodyXS,
+            color = COUITheme.colorScheme.labelSecondary,
+        )
         Box(Modifier.fillMaxWidth()) {
             Button(
                 onClick = { expanded = true },
@@ -389,17 +415,30 @@ private fun ReusableCardSelector(
                 enabled = enabled && cards.isNotEmpty(),
                 minWidth = 0.dp,
             ) {
-                Text(
-                    when {
-                        selected != null -> selected.cardTitle(kind)
-                        selectedId.isNotBlank() -> "原卡片已不存在"
-                        cards.isEmpty() -> "资料库中还没有${kind.displayName}"
-                        else -> "不使用${kind.displayName}"
-                    },
-                    style = COUITheme.textStyles.buttonM,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        when {
+                            selected != null -> selected.cardTitle(kind)
+                            selectedId.isNotBlank() -> "原卡片已不存在"
+                            cards.isEmpty() -> "资料库中还没有${kind.displayName}"
+                            else -> "不使用${kind.displayName}"
+                        },
+                        modifier = Modifier.weight(1f),
+                        style = COUITheme.textStyles.buttonM,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    Icon(
+                        COUIIcons.ExpandMore,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
             }
             OverlayListPopup(show = expanded, onDismissRequest = { expanded = false }) {
                 ListPopupColumn {

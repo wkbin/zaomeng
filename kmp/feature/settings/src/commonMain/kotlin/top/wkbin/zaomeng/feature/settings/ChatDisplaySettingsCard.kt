@@ -1,7 +1,5 @@
 package top.wkbin.zaomeng.feature.settings
 
-import top.wkbin.zaomeng.ui.theme.chatMessageTint
-
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +26,9 @@ import io.github.suqi8.coui.kmp.basic.CardListGroup
 import io.github.suqi8.coui.kmp.basic.Surface
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.TextButton
+import io.github.suqi8.coui.kmp.icon.COUIIcons
+import io.github.suqi8.coui.kmp.icon.extended.Report
+import io.github.suqi8.coui.kmp.preference.PreferenceCategory
 import io.github.suqi8.coui.kmp.preference.SliderPreference
 import io.github.suqi8.coui.kmp.preference.SwitchPreference
 import io.github.suqi8.coui.kmp.squircle.SquircleShape
@@ -43,6 +44,10 @@ import top.wkbin.zaomeng.data.preferences.CHAT_FONT_SCALE_MIN
 import top.wkbin.zaomeng.data.preferences.ChatDisplayPreferences
 import top.wkbin.zaomeng.platform.rememberImagePicker
 import top.wkbin.zaomeng.ui.components.ChatBackgroundImage
+import top.wkbin.zaomeng.ui.coui.CouiNoticeBanner
+import top.wkbin.zaomeng.ui.coui.CouiNoticeTone
+import top.wkbin.zaomeng.ui.theme.AppDimens
+import top.wkbin.zaomeng.ui.theme.chatMessageTint
 
 @Composable
 fun ChatDisplaySettingsCard(
@@ -88,7 +93,12 @@ fun ChatDisplaySettingsCard(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+        PreferenceCategory(title = "排版与字号")
+        Card(
+            modifier = Modifier
+                .padding(horizontal = AppDimens.screenPadding)
+                .padding(bottom = AppDimens.screenPadding),
+        ) {
             CardListGroup {
                 item {
                     SliderPreference(
@@ -119,7 +129,12 @@ fun ChatDisplaySettingsCard(
             }
         }
 
-        Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+        PreferenceCategory(title = "背景与氛围")
+        Card(
+            modifier = Modifier
+                .padding(horizontal = AppDimens.screenPadding)
+                .padding(bottom = AppDimens.screenPadding),
+        ) {
             CardListGroup {
                 item {
                     Column(
@@ -144,12 +159,14 @@ fun ChatDisplaySettingsCard(
                                 text = if (preferences.backgroundImageUri.isBlank()) "选择图片" else "更换图片",
                                 onClick = { backgroundPicker() },
                                 enabled = !saving,
+                                minWidth = 0.dp,
                             )
                             if (preferences.backgroundImageUri.isNotBlank()) {
                                 TextButton(
                                     text = "移除",
                                     onClick = { persist { preferencesRepository.setChatBackgroundImageUri("") } },
                                     enabled = !saving,
+                                    minWidth = 0.dp,
                                 )
                             }
                         }
@@ -186,7 +203,12 @@ fun ChatDisplaySettingsCard(
             }
         }
 
-        Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+        PreferenceCategory(title = "调试显示")
+        Card(
+            modifier = Modifier
+                .padding(horizontal = AppDimens.screenPadding)
+                .padding(bottom = AppDimens.screenPadding),
+        ) {
             CardListGroup {
                 item {
                     SwitchPreference(
@@ -201,60 +223,12 @@ fun ChatDisplaySettingsCard(
         }
 
         if (error.isNotBlank()) {
-            Text(
-                text = error,
-                style = COUITheme.textStyles.bodyS,
-                color = COUITheme.colorScheme.error,
-                modifier = Modifier.padding(horizontal = 20.dp),
+            CouiNoticeBanner(
+                message = error,
+                tone = CouiNoticeTone.Error,
+                icon = COUIIcons.Report,
+                modifier = Modifier.padding(horizontal = AppDimens.screenPadding),
             )
-        }
-    }
-}
-
-@Composable
-private fun ChatBackgroundPreview(imageUri: String, opacity: Float, blurRadius: Float) {
-    val shape = SquircleShape(COUIRoundCorner.Normal.S, COUIRoundCorner.Normal.Weight)
-    Box(
-        modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(shape),
-    ) {
-        Surface(modifier = Modifier.fillMaxSize(), color = COUITheme.colorScheme.surface) {}
-        ChatBackgroundImage(imageUri = imageUri, opacity = opacity, blurRadius = blurRadius)
-        if (imageUri.isBlank()) {
-            Text(
-                "选择图片后在这里预览",
-                modifier = Modifier.align(Alignment.Center),
-                style = COUITheme.textStyles.bodyS,
-                color = COUITheme.colorScheme.labelSecondary,
-            )
-        } else {
-            Column(
-                modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Surface(
-                    shape = SquircleShape(COUIRoundCorner.Normal.S, COUIRoundCorner.Normal.Weight),
-                    color = COUITheme.colorScheme.cardBackground.copy(alpha = 0.88f),
-                ) {
-                    Text(
-                        "今晚的雨似乎不会停。",
-                        Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        style = COUITheme.textStyles.bodyM,
-                        color = COUITheme.colorScheme.labelPrimary,
-                    )
-                }
-                Surface(
-                    modifier = Modifier.align(Alignment.End),
-                    shape = SquircleShape(COUIRoundCorner.Normal.S, COUIRoundCorner.Normal.Weight),
-                    color = COUITheme.colorScheme.chatMessageTint(),
-                ) {
-                    Text(
-                        "那就再等一会儿。",
-                        Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        style = COUITheme.textStyles.bodyM,
-                        color = COUITheme.colorScheme.labelPrimary,
-                    )
-                }
-            }
         }
     }
 }

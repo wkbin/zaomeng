@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -51,11 +50,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.suqi8.coui.kmp.basic.BasicComponent
+import io.github.suqi8.coui.kmp.basic.BasicComponentDefaults
 import io.github.suqi8.coui.kmp.basic.Button
 import io.github.suqi8.coui.kmp.basic.ButtonDefaults
-import io.github.suqi8.coui.kmp.basic.BasicComponent
 import io.github.suqi8.coui.kmp.basic.Card
-import io.github.suqi8.coui.kmp.basic.CardDefaults
 import io.github.suqi8.coui.kmp.basic.CardListGroup
 import io.github.suqi8.coui.kmp.basic.Checkbox
 import io.github.suqi8.coui.kmp.basic.CircularProgressIndicator
@@ -82,11 +81,14 @@ import io.github.suqi8.coui.kmp.icon.extended.Delete
 import io.github.suqi8.coui.kmp.icon.extended.Download
 import io.github.suqi8.coui.kmp.icon.extended.ExpandLess
 import io.github.suqi8.coui.kmp.icon.extended.ExpandMore
+import io.github.suqi8.coui.kmp.icon.extended.Info
 import io.github.suqi8.coui.kmp.icon.extended.More
 import io.github.suqi8.coui.kmp.icon.extended.Play
 import io.github.suqi8.coui.kmp.icon.extended.Remove
+import io.github.suqi8.coui.kmp.icon.extended.Report
 import io.github.suqi8.coui.kmp.overlay.OverlayListPopup
 import io.github.suqi8.coui.kmp.preference.ArrowPreference
+import io.github.suqi8.coui.kmp.preference.PreferenceCategory
 import io.github.suqi8.coui.kmp.squircle.SquircleShape
 import io.github.suqi8.coui.kmp.theme.COUIRoundCorner
 import io.github.suqi8.coui.kmp.theme.COUITheme
@@ -105,9 +107,13 @@ import top.wkbin.zaomeng.platform.rememberFileExporter
 import top.wkbin.zaomeng.platform.rememberNotificationPermissionRequester
 import top.wkbin.zaomeng.platform.rememberOpenExternalUrl
 import top.wkbin.zaomeng.ui.coui.CouiAlertDialog
+import top.wkbin.zaomeng.ui.coui.CouiLoadingView
+import top.wkbin.zaomeng.ui.coui.CouiNoticeBanner
+import top.wkbin.zaomeng.ui.coui.CouiNoticeTone
+import top.wkbin.zaomeng.ui.coui.CouiPageContentScope
+import top.wkbin.zaomeng.ui.coui.CouiPageGrid
 import top.wkbin.zaomeng.ui.coui.CouiPageScaffold
 import top.wkbin.zaomeng.ui.coui.CouiTopBarStyle
-import top.wkbin.zaomeng.ui.coui.couiGridScroll
 import top.wkbin.zaomeng.ui.coui.isWideWindow
 import top.wkbin.zaomeng.ui.format.toLocalDateTimeDisplay
 import top.wkbin.zaomeng.ui.graphics.decodeImageBitmap
@@ -515,7 +521,7 @@ fun RunDetailScreen(
                         onExport = { chooseExportFormat = true },
                         onDismissNotice = viewModel::dismissNotice,
                         onRetryExportDestination = viewModel::retryExportDestination,
-                        modifier = contentModifier,
+                        modifier = Modifier,
                         pageScope = scope,
                         management = {
                             ActionCard(
@@ -554,8 +560,7 @@ fun RunDetailScreen(
                     onOpenOriginalKnowledge = { onOpenOriginalKnowledge(viewModel.runId) },
                     onOpenRedistill = { onOpenRedistill(viewModel.runId) },
                     onDelete = { confirmDelete = true },
-                    contentPadding = scope.contentPadding,
-                    modifier = Modifier.couiGridScroll(scope),
+                    scope = scope,
                 )
             }
         }
@@ -580,17 +585,13 @@ private fun RunDetailContent(
     onOpenOriginalKnowledge: () -> Unit,
     onOpenRedistill: () -> Unit,
     onDelete: () -> Unit,
-    contentPadding: PaddingValues,
-    modifier: Modifier = Modifier,
+    scope: CouiPageContentScope,
 ) {
     val run = checkNotNull(state.run)
     var showAllSources by rememberSaveable(run.runId) { mutableStateOf(false) }
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 380.dp),
-        modifier = modifier.fillMaxSize().padding(horizontal = AppDimens.screenPadding),
-        contentPadding = contentPadding,
-        verticalArrangement = Arrangement.spacedBy(AppDimens.itemSpacing),
-        horizontalArrangement = Arrangement.spacedBy(AppDimens.itemSpacing),
+    CouiPageGrid(
+        scope = scope,
+        columns = GridCells.Adaptive(minSize = 360.dp),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) { RunHero(run) }
 
@@ -950,16 +951,13 @@ private fun SourceHistoryCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                         if (isCurrent) {
-                            Surface(
-                                color = COUITheme.colorScheme.containerThemeHalftone,
-                                shape = SquircleShape(COUIRoundCorner.Normal.XS, COUIRoundCorner.Normal.Weight),
-                            ) {
-                                Text(
-                                    "当前",
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                                    style = COUITheme.textStyles.bodyXS,
-                                )
-                            }
+                            TagView(
+                                text = "当前",
+                                colors = TagViewDefaults.tagViewColors(
+                                    containerColor = COUITheme.colorScheme.containerThemeHalftone,
+                                    contentColor = COUITheme.colorScheme.primaryText,
+                                ),
+                            )
                         }
                     }
                     Text(
@@ -1112,32 +1110,34 @@ private fun ActionCard(
     onOpenRedistill: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    Card {
-        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("书卷操作", style = COUITheme.textStyles.headlineXS, fontWeight = FontWeight.SemiBold)
-            val showAdvancedManagement = rememberSaveable(run.runId) { mutableStateOf(false) }
-            Text(
-                "故事资料",
-                style = COUITheme.textStyles.buttonM,
-                color = COUITheme.colorScheme.labelSecondary,
-            )
-            Button(onClick = onOpenRelations, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors()) {
-                Icon(COUIIcons.ContactsCircle, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("查看与校对人物关系")
+    val showAdvancedManagement = rememberSaveable(run.runId) { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(AppDimens.itemSpacing)) {
+        PreferenceCategory(title = "故事资料")
+        Card(Modifier.fillMaxWidth()) {
+            CardListGroup {
+                item {
+                    ArrowPreference(
+                        title = "查看与校对人物关系",
+                        startAction = { Icon(COUIIcons.ContactsCircle, contentDescription = null) },
+                        onClick = onOpenRelations,
+                    )
+                }
+                item {
+                    ArrowPreference(
+                        title = "查看故事时间线与剧情事实",
+                        onClick = onOpenWorldTimeline,
+                    )
+                }
+                item {
+                    ArrowPreference(
+                        title = "搜索与校对原文证据",
+                        onClick = onOpenOriginalKnowledge,
+                    )
+                }
             }
-            Button(onClick = onOpenWorldTimeline, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors()) {
-                Text("查看故事时间线与剧情事实")
-            }
-            Button(onClick = onOpenOriginalKnowledge, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors()) {
-                Text("搜索与校对原文证据")
-            }
-            HorizontalDivider()
-            Text(
-                "书卷管理",
-                style = COUITheme.textStyles.buttonM,
-                color = COUITheme.colorScheme.labelSecondary,
-            )
+        }
+        PreferenceCategory(title = "书卷管理")
+        Card(Modifier.fillMaxWidth()) {
             ManagementActions(
                 run = run,
                 stopping = stopping,
@@ -1174,99 +1174,95 @@ private fun ManagementActions(
     showAdvanced: Boolean,
     onToggleAdvanced: () -> Unit,
 ) {
-    Button(
-        onClick = onExport,
-        modifier = Modifier.fillMaxWidth(),
-        enabled = !exporting,
-        colors = ButtonDefaults.buttonColors(),
-    ) {
-        if (exporting) CircularProgressIndicator(modifier = Modifier.size(18.dp), size = 18.dp, strokeWidth = 2.dp)
-        else Icon(COUIIcons.Download, contentDescription = null)
-        Spacer(Modifier.width(8.dp))
-        Text(if (exporting) "正在打包…" else "导出书卷包")
-    }
-
-    TextButton(
-        text = if (showAdvanced) "收起高级操作" else "更多书卷操作",
-        onClick = onToggleAdvanced,
-        modifier = Modifier.fillMaxWidth(),
-    )
-    if (showAdvanced) {
-        Button(
-            onClick = onOpenRedistill,
-            modifier = Modifier.fillMaxWidth(),
-            enabled = !redistilling && run.status != "running" &&
-                (run.lockedCharacters.isNotEmpty() || run.availableCharacters.isNotEmpty()),
-            colors = ButtonDefaults.buttonColors(),
-        ) {
-            if (redistilling) CircularProgressIndicator(modifier = Modifier.size(18.dp), size = 18.dp, strokeWidth = 2.dp)
-            else Icon(COUIIcons.Create, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("继续蒸馏或换入新书段")
+    val canRedistill = !redistilling && run.status != "running" &&
+        (run.lockedCharacters.isNotEmpty() || run.availableCharacters.isNotEmpty())
+    val unfinishedCount = run.lockedCharacters.count { it !in run.progress.completedCharacters }
+    CardListGroup {
+        item {
+            ArrowPreference(
+                title = if (exporting) "正在打包…" else "导出书卷包",
+                startAction = { Icon(COUIIcons.Download, contentDescription = null) },
+                endActions = {
+                    if (exporting) CircularProgressIndicator(modifier = Modifier.size(18.dp), size = 18.dp, strokeWidth = 2.dp)
+                },
+                enabled = !exporting,
+                onClick = onExport,
+            )
         }
-
-        val unfinishedCount = run.lockedCharacters.count { it !in run.progress.completedCharacters }
-        if (unfinishedCount > 0 && run.status != "running") {
-            Button(
-                onClick = onResume,
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !redistilling,
-                colors = ButtonDefaults.buttonColors(),
-            ) {
-                if (redistilling) CircularProgressIndicator(modifier = Modifier.size(18.dp), size = 18.dp, strokeWidth = 2.dp)
-                else Icon(COUIIcons.Play, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("继续未完成人物（$unfinishedCount 人）")
+        item {
+            ArrowPreference(
+                title = if (showAdvanced) "收起高级操作" else "更多书卷操作",
+                onClick = onToggleAdvanced,
+            )
+        }
+        if (showAdvanced) {
+            item {
+                ArrowPreference(
+                    title = "继续蒸馏或换入新书段",
+                    startAction = { Icon(COUIIcons.Create, contentDescription = null) },
+                    endActions = {
+                        if (redistilling) CircularProgressIndicator(modifier = Modifier.size(18.dp), size = 18.dp, strokeWidth = 2.dp)
+                    },
+                    enabled = canRedistill,
+                    onClick = onOpenRedistill,
+                )
+            }
+            if (unfinishedCount > 0 && run.status != "running") {
+                item {
+                    ArrowPreference(
+                        title = "继续未完成人物（$unfinishedCount 人）",
+                        startAction = { Icon(COUIIcons.Play, contentDescription = null) },
+                        endActions = {
+                            if (redistilling) CircularProgressIndicator(modifier = Modifier.size(18.dp), size = 18.dp, strokeWidth = 2.dp)
+                        },
+                        enabled = !redistilling,
+                        onClick = onResume,
+                    )
+                }
+            }
+            item {
+                ArrowPreference(
+                    title = if (redistilling) "正在重新开始…" else "直接沿用原人物与正文重跑",
+                    enabled = canRedistill,
+                    onClick = onRedistill,
+                )
             }
         }
-
-        TextButton(
-            text = if (redistilling) "正在重新开始…" else "直接沿用原人物与正文重跑",
-            onClick = onRedistill,
-            modifier = Modifier.fillMaxWidth(),
-            enabled = !redistilling && run.status != "running" &&
-                (run.lockedCharacters.isNotEmpty() || run.availableCharacters.isNotEmpty()),
-        )
-    }
-
-    if (run.status == "running") {
-        HorizontalDivider()
-        Button(
-            onClick = onStop,
-            modifier = Modifier.fillMaxWidth(),
-            enabled = !stopping && !run.control.stopRequested,
-            colors = ButtonDefaults.buttonColors(),
-        ) {
-            if (stopping) CircularProgressIndicator(modifier = Modifier.size(18.dp), size = 18.dp, strokeWidth = 2.dp)
-            else Icon(COUIIcons.Close, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                when {
-                    run.control.stopRequested -> "正在停止…"
-                    stopping -> "正在发送请求…"
-                    else -> "停止蒸馏"
-                },
-            )
-        }
-    } else {
-        HorizontalDivider()
-        Button(
-            onClick = onDelete,
-            modifier = Modifier.fillMaxWidth(),
-            enabled = !deleting,
-            colors = ButtonDefaults.buttonColors(),
-        ) {
-            if (deleting) CircularProgressIndicator(modifier = Modifier.size(18.dp), size = 18.dp, strokeWidth = 2.dp)
-            else Icon(
-                COUIIcons.Delete,
-                contentDescription = null,
-                tint = COUITheme.colorScheme.error,
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                if (deleting) "正在删除…" else "删除这本书及其会话",
-                color = COUITheme.colorScheme.error,
-            )
+        if (run.status == "running") {
+            item {
+                BasicComponent(
+                    title = when {
+                        run.control.stopRequested -> "正在停止…"
+                        stopping -> "正在发送请求…"
+                        else -> "停止蒸馏"
+                    },
+                    startAction = { Icon(COUIIcons.Close, contentDescription = null) },
+                    endActions = {
+                        if (stopping) CircularProgressIndicator(modifier = Modifier.size(18.dp), size = 18.dp, strokeWidth = 2.dp)
+                    },
+                    enabled = !stopping && !run.control.stopRequested,
+                    onClick = onStop,
+                )
+            }
+        } else {
+            item {
+                BasicComponent(
+                    title = if (deleting) "正在删除…" else "删除这本书及其会话",
+                    titleColor = BasicComponentDefaults.titleColor(color = COUITheme.colorScheme.error),
+                    startAction = {
+                        Icon(
+                            COUIIcons.Delete,
+                            contentDescription = null,
+                            tint = COUITheme.colorScheme.error,
+                        )
+                    },
+                    endActions = {
+                        if (deleting) CircularProgressIndicator(modifier = Modifier.size(18.dp), size = 18.dp, strokeWidth = 2.dp)
+                    },
+                    enabled = !deleting,
+                    onClick = onDelete,
+                )
+            }
         }
     }
 }
@@ -1285,7 +1281,6 @@ private fun PersonaCard(
         .orEmpty()
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(color = COUITheme.colorScheme.surface),
         onClick = onClick,
     ) {
         Row(modifier = Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1543,55 +1538,39 @@ internal fun NoticeCard(
     actionLabel: String = "",
     onAction: () -> Unit = {},
 ) {
-    Card(
-        colors = CardDefaults.defaultColors(
-            color = if (error) COUITheme.colorScheme.errorTextBg
-            else COUITheme.colorScheme.containerThemeHalftone,
-        ),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                message,
-                color = if (error) COUITheme.colorScheme.error
-                else COUITheme.colorScheme.labelPrimary,
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                if (actionLabel.isNotBlank()) {
-                    TextButton(text = actionLabel, onClick = onAction, minWidth = 0.dp)
-                }
-                TextButton(text = "知道了", onClick = onDismiss, minWidth = 0.dp)
-            }
-        }
-    }
+    CouiNoticeBanner(
+        message = message,
+        tone = if (error) CouiNoticeTone.Error else CouiNoticeTone.Accent,
+        icon = if (error) COUIIcons.Report else COUIIcons.Info,
+        actionText = actionLabel.takeIf(String::isNotBlank),
+        onAction = if (actionLabel.isNotBlank()) onAction else null,
+        dismissText = "知道了",
+        onDismiss = onDismiss,
+    )
 }
 
 @Composable
 private fun DetailLoading(modifier: Modifier = Modifier) {
-    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator()
-            Spacer(Modifier.height(12.dp))
-            Text("正在打开书卷…")
-        }
-    }
+    CouiLoadingView(
+        message = "正在打开书卷…",
+        modifier = modifier.fillMaxSize(),
+    )
 }
 
 @Composable
 private fun DetailFailure(message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
-    Box(modifier = modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-        Card(colors = CardDefaults.defaultColors(color = COUITheme.colorScheme.errorTextBg)) {
-            Column(modifier = Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("书卷没有打开", style = COUITheme.textStyles.headlineM, fontWeight = FontWeight.SemiBold)
-                Text(message, color = COUITheme.colorScheme.error)
-                Button(onClick = onRetry, colors = ButtonDefaults.buttonColorsPrimary()) { Text("重试") }
-            }
-        }
+    Box(
+        modifier = modifier.fillMaxSize().padding(AppDimens.screenPadding),
+        contentAlignment = Alignment.Center,
+    ) {
+        CouiNoticeBanner(
+            title = "书卷没有打开",
+            message = message,
+            tone = CouiNoticeTone.Error,
+            icon = COUIIcons.Report,
+            actionText = "重试",
+            onAction = onRetry,
+        )
     }
 }
 

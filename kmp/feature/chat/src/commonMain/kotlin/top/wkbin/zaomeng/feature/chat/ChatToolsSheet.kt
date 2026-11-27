@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.suqi8.coui.kmp.basic.Button
 import io.github.suqi8.coui.kmp.basic.Card
+import io.github.suqi8.coui.kmp.basic.CardListGroup
 import io.github.suqi8.coui.kmp.basic.CircularProgressIndicator
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.Text
@@ -34,12 +35,14 @@ import io.github.suqi8.coui.kmp.icon.extended.HorizontalSplit
 import io.github.suqi8.coui.kmp.icon.extended.Recent
 import io.github.suqi8.coui.kmp.icon.extended.Tasks
 import io.github.suqi8.coui.kmp.overlay.OverlayBottomSheet
+import io.github.suqi8.coui.kmp.preference.ArrowPreference
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import kotlinx.serialization.json.JsonObject
 import top.wkbin.zaomeng.data.api.AuthorNoteDto
 import top.wkbin.zaomeng.data.api.DialogueMemoryDto
 import top.wkbin.zaomeng.data.api.ReusableCardDto
 import top.wkbin.zaomeng.feature.chat.insights.*
+import top.wkbin.zaomeng.ui.theme.AppDimens
 
 @Composable
 fun ChatToolsSheet(
@@ -197,20 +200,20 @@ fun ChatToolsSheet(
 
     OverlayBottomSheet(
         show = true,
+        title = "会话工具",
         onDismissRequest = onDismiss,
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(
-                start = 16.dp,
+                start = AppDimens.screenPadding,
                 top = 4.dp,
-                end = 16.dp,
+                end = AppDimens.screenPadding,
                 bottom = 32.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(AppDimens.itemSpacing),
         ) {
             item {
-                Text("会话工具", style = COUITheme.textStyles.headlineM, fontWeight = FontWeight.SemiBold)
                 Text(
                     "当前分支 ${state.sessionId}",
                     style = COUITheme.textStyles.bodyXS,
@@ -221,33 +224,36 @@ fun ChatToolsSheet(
             }
 
             item {
-                TextButton(
-                    text = if (readingLayout) "切换到气泡排版" else "切换到阅读排版",
-                    onClick = onToggleReadingLayout,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-
-            item {
-                ToolSection("剧情复盘") {
-                    ToolButton(
-                        label = "查看剧情卡并分享",
-                        icon = { Icon(COUIIcons.Recent, contentDescription = null) },
-                        enabled = toolsEnabled,
-                        onClick = onOpenStoryRecap,
-                    )
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    CardListGroup {
+                        item {
+                            ArrowPreference(
+                                title = if (readingLayout) "切换到气泡排版" else "切换到阅读排版",
+                                onClick = onToggleReadingLayout,
+                            )
+                        }
+                        item {
+                            ArrowPreference(
+                                title = "查看剧情卡并分享",
+                                startAction = { Icon(COUIIcons.Recent, contentDescription = null) },
+                                enabled = toolsEnabled,
+                                onClick = onOpenStoryRecap,
+                            )
+                        }
+                        if (session != null) {
+                            item {
+                                ArrowPreference(
+                                    title = "作者注释",
+                                    enabled = toolsEnabled,
+                                    onClick = { authorNoteDialog = true },
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
             if (session != null) {
-                item {
-                    TextButton(
-                        text = "作者注释",
-                        onClick = { authorNoteDialog = true },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = toolsEnabled,
-                    )
-                }
                 item {
                     ToolSection("模型提示词") {
                         TextButton(
@@ -486,9 +492,9 @@ internal fun ToolSection(
     action: @Composable (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Card {
+    Card(modifier = Modifier.fillMaxWidth()) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            modifier = Modifier.fillMaxWidth().padding(AppDimens.cardPadding),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -514,7 +520,7 @@ internal fun ToolButton(
     onClick: () -> Unit,
 ) {
     Button(onClick = onClick, modifier = Modifier.fillMaxWidth(), enabled = enabled) {
-        if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else icon()
+        if (busy) CircularProgressIndicator(Modifier.size(18.dp), size = 18.dp, strokeWidth = 2.dp) else icon()
         Spacer(Modifier.size(8.dp))
         Text(label)
     }

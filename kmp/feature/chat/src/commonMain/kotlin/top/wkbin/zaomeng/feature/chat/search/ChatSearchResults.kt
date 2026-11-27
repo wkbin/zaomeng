@@ -159,17 +159,17 @@ internal fun ChatSearchResults(
                     "${item.turnId}-${item.timestamp}-${item.message.hashCode()}-$index"
                 },
             ) { _, result ->
-                Card(
-                    colors = CardDefaults.defaultColors(
-                        color = COUITheme.colorScheme.backgroundWithCard,
-                    ),
-                    insideMargin = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
+                io.github.suqi8.coui.kmp.basic.Card(
+                    insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                 ) {
                     Column(
                         Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             Text(
                                 result.speaker.ifBlank { "人物" },
                                 modifier = Modifier.weight(1f),
@@ -178,10 +178,12 @@ internal fun ChatSearchResults(
                                 fontWeight = FontWeight.SemiBold,
                             )
                             if (result.archived) {
-                                Text(
-                                    "较早记录",
-                                    style = COUITheme.textStyles.description,
-                                    color = COUITheme.colorScheme.labelSecondary,
+                                io.github.suqi8.coui.kmp.basic.TagView(
+                                    text = "较早记录",
+                                    colors = io.github.suqi8.coui.kmp.basic.TagViewDefaults.tagViewColors(
+                                        containerColor = COUITheme.colorScheme.surfaceWithCard,
+                                        contentColor = COUITheme.colorScheme.labelSecondary,
+                                    ),
                                 )
                             }
                         }

@@ -1,6 +1,5 @@
 package top.wkbin.zaomeng.feature.sessions
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -32,10 +30,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -47,7 +45,6 @@ import io.github.suqi8.coui.kmp.basic.Button
 import io.github.suqi8.coui.kmp.basic.ButtonDefaults
 import io.github.suqi8.coui.kmp.basic.Card
 import io.github.suqi8.coui.kmp.basic.CardDefaults
-import io.github.suqi8.coui.kmp.basic.Checkbox
 import io.github.suqi8.coui.kmp.basic.Chip
 import io.github.suqi8.coui.kmp.basic.CircularProgressIndicator
 import io.github.suqi8.coui.kmp.basic.DropdownImpl
@@ -58,7 +55,7 @@ import io.github.suqi8.coui.kmp.basic.FloatingActionButton
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.IconButton
 import io.github.suqi8.coui.kmp.basic.ListPopupColumn
-import io.github.suqi8.coui.kmp.basic.RadioButton
+import io.github.suqi8.coui.kmp.basic.SegmentButton
 import io.github.suqi8.coui.kmp.basic.Surface
 import io.github.suqi8.coui.kmp.basic.TagView
 import io.github.suqi8.coui.kmp.basic.TagViewDefaults
@@ -69,11 +66,11 @@ import io.github.suqi8.coui.kmp.basic.rememberTopAppBarSearchState
 import io.github.suqi8.coui.kmp.basic.topAppBarSearchResults
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.Add
-import io.github.suqi8.coui.kmp.icon.extended.Close
 import io.github.suqi8.coui.kmp.icon.extended.Delete
+import io.github.suqi8.coui.kmp.icon.extended.ExpandMore
 import io.github.suqi8.coui.kmp.icon.extended.More
 import io.github.suqi8.coui.kmp.icon.extended.Refresh
-import io.github.suqi8.coui.kmp.icon.extended.Search
+import io.github.suqi8.coui.kmp.icon.extended.Report
 import io.github.suqi8.coui.kmp.icon.extended.SelectAll
 import io.github.suqi8.coui.kmp.icon.extended.Tasks
 import io.github.suqi8.coui.kmp.overlay.OverlayListPopup
@@ -90,13 +87,18 @@ import top.wkbin.zaomeng.platform.PlatformBackHandler
 import top.wkbin.zaomeng.platform.rememberDocumentPicker
 import top.wkbin.zaomeng.platform.rememberFileExporter
 import top.wkbin.zaomeng.ui.coui.CouiAlertDialog
+import top.wkbin.zaomeng.ui.coui.CouiLoadingView
+import top.wkbin.zaomeng.ui.coui.CouiNoticeBanner
+import top.wkbin.zaomeng.ui.coui.CouiNoticeTone
+import top.wkbin.zaomeng.ui.coui.CouiPageContentScope
+import top.wkbin.zaomeng.ui.coui.CouiPageGrid
 import top.wkbin.zaomeng.ui.coui.CouiPageScaffold
 import top.wkbin.zaomeng.ui.coui.CouiTextField
-import top.wkbin.zaomeng.ui.coui.couiPageScroll
 import top.wkbin.zaomeng.ui.coui.isWideWindow
 import top.wkbin.zaomeng.ui.format.toLocalDateTimeDisplay
 import top.wkbin.zaomeng.ui.graphics.decodeImageBitmap
 import top.wkbin.zaomeng.ui.roleplay.RoleplayMessageContent
+import top.wkbin.zaomeng.ui.theme.AppDimens
 
 private data class DialogueModeOption(
     val value: String,
@@ -336,6 +338,7 @@ fun SessionsScreen(
             )
 
             else -> SessionsContent(
+                scope = scope,
                 state = state,
                 lazySessions = lazySessions,
                 visibleSessions = visibleSessions,
@@ -352,8 +355,7 @@ fun SessionsScreen(
                 onSelectSort = viewModel::selectSort,
                 onDismissError = viewModel::clearError,
                 onRetry = lazySessions::retry,
-                contentPadding = scope.contentPadding,
-                modifier = Modifier.couiPageScroll(scope).topAppBarSearchResults(searchState),
+                modifier = Modifier.topAppBarSearchResults(searchState),
             )
         }
 
@@ -443,25 +445,26 @@ private fun LoadingSessions(
     error: String = "",
     onDismissError: () -> Unit = {},
 ) {
-    Column(modifier.fillMaxSize().padding(16.dp)) {
+    Column(modifier.fillMaxSize().padding(AppDimens.screenPadding)) {
         if (error.isNotBlank()) {
-            ErrorCard(message = error, onDismiss = onDismissError)
+            CouiNoticeBanner(
+                message = error,
+                tone = CouiNoticeTone.Error,
+                icon = COUIIcons.Report,
+                dismissText = "知道了",
+                onDismiss = onDismissError,
+            )
         }
-        Box(
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                CircularProgressIndicator(size = 40.dp)
-                Spacer(Modifier.height(12.dp))
-                Text("正在整理本机会话…", color = COUITheme.colorScheme.labelSecondary)
-            }
-        }
+        CouiLoadingView(
+            message = "正在整理本机会话…",
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
 @Composable
 private fun SessionsContent(
+    scope: CouiPageContentScope,
     state: SessionsUiState,
     lazySessions: LazyPagingItems<DialogueSessionDto>,
     visibleSessions: List<DialogueSessionDto>,
@@ -475,7 +478,6 @@ private fun SessionsContent(
     onSelectSort: (SessionsSort) -> Unit,
     onDismissError: () -> Unit,
     onRetry: () -> Unit,
-    contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
     val runsById = remember(state.runs) { state.runs.associateBy(RunManifestDto::runId) }
@@ -485,21 +487,46 @@ private fun SessionsContent(
     val isEmpty = lazySessions.itemCount == 0 &&
         refreshState is LoadState.NotLoading &&
         appendState.endOfPaginationReached
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 380.dp),
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            start = 16.dp,
-            top = contentPadding.calculateTopPadding() + 16.dp,
-            end = 16.dp,
-            bottom = contentPadding.calculateBottomPadding() + 104.dp,
-        ),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+
+    if (isEmpty && state.error.isBlank()) {
+        val emptyTitle = if (state.searchQuery.isNotBlank()) "没有找到相关会话" else "还没有聊天记录"
+        val emptySubtitle = when {
+            state.searchQuery.isNotBlank() -> "可以换个书名、人物名或消息关键词。"
+            state.scopedRunId != null -> "选择参与人物，开启这本书的第一段对话。"
+            else -> "选择一本书卷和参与人物，开始对话。"
+        }
+        val emptyAction = if (state.searchQuery.isNotBlank()) "清空搜索" else "新建对话"
+        EmptyState(
+            title = emptyTitle,
+            subtitle = emptySubtitle,
+            actionText = emptyAction,
+            onActionClick = {
+                if (state.searchQuery.isNotBlank()) onSearchQueryChange("") else onCreateSession()
+            },
+            sizeType = EmptyStateSizeType.Auto,
+            modifier = modifier
+                .fillMaxSize()
+                .padding(scope.contentPadding)
+                .padding(horizontal = AppDimens.screenPadding),
+        )
+        return
+    }
+
+    CouiPageGrid(
+        scope = scope,
+        columns = GridCells.Adaptive(minSize = 360.dp),
+        modifier = modifier,
+        bottomExtra = AppDimens.fabBottomClearance,
     ) {
         if (state.error.isNotBlank()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                ErrorCard(message = state.error, onDismiss = onDismissError)
+                CouiNoticeBanner(
+                    message = state.error,
+                    tone = CouiNoticeTone.Error,
+                    icon = COUIIcons.Report,
+                    dismissText = "知道了",
+                    onDismiss = onDismissError,
+                )
             }
         }
 
@@ -516,37 +543,32 @@ private fun SessionsContent(
             refreshState is LoadState.Error && lazySessions.itemCount == 0 -> item(
                 span = { GridItemSpan(maxLineSpan) },
             ) {
-                ErrorCard(
+                CouiNoticeBanner(
                     message = refreshState.error.message
                         ?.takeIf(String::isNotBlank)
                         ?: "会话加载失败，请稍后重试。",
-                    onDismiss = onRetry,
+                    tone = CouiNoticeTone.Error,
+                    icon = COUIIcons.Report,
+                    actionText = "重试",
+                    onAction = onRetry,
                 )
             }
 
-            isEmpty -> if (state.searchQuery.isNotBlank()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    NoSessionMatches(onClearSearch = { onSearchQueryChange("") })
-                }
-            } else {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Card(
-                        colors = CardDefaults.defaultColors(color = COUITheme.colorScheme.cardBackground),
-                    ) {
-                        EmptyState(
-                            title = "还没有聊天记录",
-                            subtitle = if (state.scopedRunId != null) {
-                                "选择参与人物，开启这本书的第一段对话。"
-                            } else {
-                                "选择一本书卷和参与人物，开始对话。"
-                            },
-                            actionText = "新建对话",
-                            onActionClick = onCreateSession,
-                            sizeType = EmptyStateSizeType.Small,
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                        )
-                    }
-                }
+            isEmpty -> item(span = { GridItemSpan(maxLineSpan) }) {
+                EmptyState(
+                    title = if (state.searchQuery.isNotBlank()) "没有找到相关会话" else "还没有聊天记录",
+                    subtitle = if (state.searchQuery.isNotBlank()) {
+                        "可以换个书名、人物名或消息关键词。"
+                    } else {
+                        "选择一本书卷和参与人物，开始对话。"
+                    },
+                    actionText = if (state.searchQuery.isNotBlank()) "清空搜索" else "新建对话",
+                    onActionClick = {
+                        if (state.searchQuery.isNotBlank()) onSearchQueryChange("") else onCreateSession()
+                    },
+                    sizeType = EmptyStateSizeType.Small,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
+                )
             }
 
             else -> {
@@ -623,42 +645,26 @@ private fun SessionListControls(
     enabled: Boolean,
     onSelectSort: (SessionsSort) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = if (visibleCount == totalCount) "$totalCount 个会话" else "找到 $visibleCount 个",
-                modifier = Modifier.weight(1f),
-                style = COUITheme.textStyles.bodyXS,
-                color = COUITheme.colorScheme.labelSecondary,
-            )
-            SessionsSort.values().forEach { option ->
-                Chip(
-                    selected = sort == option,
-                    onClick = { onSelectSort(option) },
-                    enabled = enabled,
-                    label = option.label,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun NoSessionMatches(onClearSearch: () -> Unit) {
-    Card(
-        colors = CardDefaults.defaultColors(color = COUITheme.colorScheme.cardBackground),
+    val options = remember { SessionsSort.entries }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        EmptyState(
-            title = "没有找到相关会话",
-            subtitle = "可以换个书名、人物名或消息关键词。",
-            actionText = "清空搜索",
-            onActionClick = onClearSearch,
-            sizeType = EmptyStateSizeType.Small,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+        Text(
+            text = if (visibleCount == totalCount) "$totalCount 个会话" else "找到 $visibleCount 个",
+            modifier = Modifier.weight(1f),
+            style = COUITheme.textStyles.bodyXS,
+            color = COUITheme.colorScheme.labelSecondary,
+        )
+        SegmentButton(
+            items = options.map(SessionsSort::label),
+            selectedIndex = options.indexOf(sort).coerceAtLeast(0),
+            onSelectedIndexChange = { index -> onSelectSort(options[index]) },
+            enabled = enabled,
+            responsiveWidthEnabled = false,
+            height = 32.dp,
+            padding = 3.dp,
         )
     }
 }
@@ -680,6 +686,7 @@ private fun SessionCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
+        insideMargin = PaddingValues(AppDimens.cardPadding),
         colors = CardDefaults.defaultColors(
             color = if (selected) {
                 COUITheme.colorScheme.secondaryContainer
@@ -693,9 +700,9 @@ private fun SessionCard(
             { if (selectionMode) onToggleSelection() else onOpen() }
         },
     ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
-                modifier = Modifier.heightIn(min = 34.dp),
+                modifier = Modifier.heightIn(min = 32.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -707,11 +714,13 @@ private fun SessionCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (selectionMode && selected) {
-                    Text(
+                    Spacer(Modifier.width(8.dp))
+                    TagView(
                         text = "已选择",
-                        style = COUITheme.textStyles.bodyXS,
-                        color = COUITheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 8.dp),
+                        colors = TagViewDefaults.tagViewColors(
+                            containerColor = COUITheme.colorScheme.containerThemeHalftone,
+                            contentColor = COUITheme.colorScheme.primaryText,
+                        ),
                     )
                 }
                 if (!selectionMode) {
@@ -787,17 +796,15 @@ private fun SessionCard(
                 )
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = listOf(bookTitle, session.mode.chineseMode(), session.updatedAt.toLocalDateTimeDisplay())
-                        .filter(String::isNotBlank).joinToString(" · "),
-                    modifier = Modifier.fillMaxWidth(),
-                    style = COUITheme.textStyles.bodyXS,
-                    color = COUITheme.colorScheme.labelSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Text(
+                text = listOf(bookTitle, session.mode.chineseMode(), session.updatedAt.toLocalDateTimeDisplay())
+                    .filter(String::isNotBlank).joinToString(" · "),
+                modifier = Modifier.fillMaxWidth(),
+                style = COUITheme.textStyles.bodyXS,
+                color = COUITheme.colorScheme.labelSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -839,7 +846,7 @@ private fun ParticipantAvatarStack(
 }
 
 @Composable
-private fun InitialAvatar(label: String, color: androidx.compose.ui.graphics.Color) {
+private fun InitialAvatar(label: String, color: Color) {
     Surface(
         modifier = Modifier.size(30.dp),
         color = color,
@@ -855,7 +862,7 @@ private fun InitialAvatar(label: String, color: androidx.compose.ui.graphics.Col
 private fun PersonaAvatar(
     name: String,
     bytes: ByteArray?,
-    color: androidx.compose.ui.graphics.Color,
+    color: Color,
 ) {
     Surface(
         modifier = Modifier.size(30.dp),
@@ -873,33 +880,6 @@ private fun PersonaAvatar(
                 contentDescription = "$name 的头像",
                 modifier = Modifier.fillMaxSize(),
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ErrorCard(message: String, onDismiss: () -> Unit) {
-    Card(
-        colors = CardDefaults.defaultColors(
-            color = COUITheme.colorScheme.containerRed,
-            contentColor = COUITheme.colorScheme.red,
-        ),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                message,
-                modifier = Modifier.weight(1f),
-                style = COUITheme.textStyles.bodyM,
-                color = COUITheme.colorScheme.red,
-            )
-            TextButton(
-                text = "知道了",
-                onClick = onDismiss,
-                colors = ButtonDefaults.textButtonColors(textColor = COUITheme.colorScheme.red),
             )
         }
     }
@@ -959,7 +939,7 @@ private fun NewSessionDialog(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 item {
-                    Text("选择书卷", style = COUITheme.textStyles.bodyM)
+                    DialogSectionLabel("选择书卷")
                     Spacer(Modifier.height(6.dp))
                     RunPicker(
                         runs = state.runs.filter { it.availableCharacters.isNotEmpty() },
@@ -984,73 +964,62 @@ private fun NewSessionDialog(
                 }
 
                 item {
-                    Text("你的身份", style = COUITheme.textStyles.bodyM)
+                    DialogSectionLabel("你的身份")
                     Spacer(Modifier.height(6.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(dialogueModeOptions, key = DialogueModeOption::value) { option ->
-                            Chip(
-                                selected = state.draft.mode == option.value,
-                                onClick = { onSelectMode(option.value) },
-                                enabled = !state.creating,
-                                label = option.label,
-                            )
-                        }
-                    }
+                    val selectedModeIndex = dialogueModeOptions.indexOfFirst { it.value == state.draft.mode }
+                        .coerceAtLeast(0)
+                    SegmentButton(
+                        items = dialogueModeOptions.map(DialogueModeOption::label),
+                        selectedIndex = selectedModeIndex,
+                        onSelectedIndexChange = { onSelectMode(dialogueModeOptions[it].value) },
+                        enabled = !state.creating,
+                        responsiveWidthEnabled = false,
+                        modifier = Modifier.fillMaxWidth(),
+                        height = 36.dp,
+                    )
+                    Spacer(Modifier.height(6.dp))
                     Text(
-                        dialogueModeOptions.first { it.value == state.draft.mode }.description,
+                        dialogueModeOptions[selectedModeIndex].description,
                         style = COUITheme.textStyles.bodyXS,
                         color = COUITheme.colorScheme.labelSecondary,
                     )
                 }
 
                 item {
-                    Text("出场人物", style = COUITheme.textStyles.bodyM)
-                    Spacer(Modifier.height(4.dp))
+                    DialogSectionLabel("出场人物")
+                    Spacer(Modifier.height(6.dp))
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         state.availableCharacters.forEach { character ->
-                            Row(
-                                modifier = Modifier
-                                    .width(190.dp)
-                                    .clickable(enabled = !state.creating) { onToggleParticipant(character) },
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Checkbox(
-                                    state = ToggleableState(character in state.draft.participants),
-                                    onClick = null,
-                                    enabled = !state.creating,
-                                )
-                                Text(character, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
+                            Chip(
+                                selected = character in state.draft.participants,
+                                onClick = { onToggleParticipant(character) },
+                                enabled = !state.creating,
+                                label = character,
+                            )
                         }
                     }
                 }
 
                 if (state.draft.mode == "act") {
                     item {
-                        Text("你要扮演谁", style = COUITheme.textStyles.bodyM)
+                        DialogSectionLabel("你要扮演谁")
+                        Spacer(Modifier.height(6.dp))
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             state.draft.participants.forEach { character ->
-                                Row(
-                                    modifier = Modifier
-                                        .width(190.dp)
-                                        .clickable(enabled = !state.creating) { onSelectControlled(character) },
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    RadioButton(
-                                        selected = state.draft.controlledCharacter == character,
-                                        onClick = null,
-                                        enabled = !state.creating,
-                                    )
-                                    Text(character, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
+                                Chip(
+                                    selected = state.draft.controlledCharacter == character,
+                                    onClick = { onSelectControlled(character) },
+                                    enabled = !state.creating,
+                                    label = character,
+                                )
                             }
                         }
                     }
@@ -1063,11 +1032,13 @@ private fun NewSessionDialog(
                             text = "重试读取角色卡开场",
                             onClick = { greetingReload++ },
                             enabled = !state.creating,
+                            minWidth = 0.dp,
                         )
                     }
                     if (options.isNotEmpty()) {
                         item {
-                            Text("角色卡开场", style = COUITheme.textStyles.bodyM)
+                            DialogSectionLabel("角色卡开场")
+                            Spacer(Modifier.height(6.dp))
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 item {
                                     Chip(
@@ -1086,6 +1057,7 @@ private fun NewSessionDialog(
                                     )
                                 }
                             }
+                            Spacer(Modifier.height(6.dp))
                             val text = options.firstOrNull { it.index == (greetingIndex ?: 0) }?.text
                             RoleplayMessageContent(
                                 text = text?.let {
@@ -1117,11 +1089,11 @@ private fun NewSessionDialog(
                     ) {
                         if (state.recommendingScene) {
                             CircularProgressIndicator(strokeWidth = 2.dp, size = 18.dp)
+                            Spacer(Modifier.width(8.dp))
                         }
                         Text(
                             if (state.recommendingScene) "正在推荐…" else "按人物与模式推荐场景",
-                            modifier = Modifier.padding(start = if (state.recommendingScene) 8.dp else 0.dp),
-                            color = COUITheme.colorScheme.labelPrimary,
+                            style = COUITheme.textStyles.buttonM,
                         )
                     }
                 }
@@ -1139,45 +1111,44 @@ private fun NewSessionDialog(
                         )
                     }
                     item {
-                        CouiTextField(
-                            value = state.draft.selfName,
-                            onValueChange = onSelfNameChange,
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !state.creating,
-                            label = "你的名字",
-                            singleLine = true,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        CouiTextField(
-                            value = state.draft.selfIdentity,
-                            onValueChange = onSelfIdentityChange,
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !state.creating,
-                            label = "场景身份",
-                            singleLine = false,
-                            minLines = 2,
-                            maxLines = 3,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        CouiTextField(
-                            value = state.draft.selfStyle,
-                            onValueChange = onSelfStyleChange,
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = !state.creating,
-                            label = "互动风格",
-                            singleLine = false,
-                            minLines = 2,
-                            maxLines = 3,
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            CouiTextField(
+                                value = state.draft.selfName,
+                                onValueChange = onSelfNameChange,
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !state.creating,
+                                label = "你的名字",
+                                singleLine = true,
+                            )
+                            CouiTextField(
+                                value = state.draft.selfIdentity,
+                                onValueChange = onSelfIdentityChange,
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !state.creating,
+                                label = "场景身份",
+                                singleLine = false,
+                                minLines = 2,
+                                maxLines = 3,
+                            )
+                            CouiTextField(
+                                value = state.draft.selfStyle,
+                                onValueChange = onSelfStyleChange,
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !state.creating,
+                                label = "互动风格",
+                                singleLine = false,
+                                minLines = 2,
+                                maxLines = 3,
+                            )
+                        }
                     }
                 }
 
                 if (state.error.isNotBlank()) {
                     item {
-                        Text(
-                            text = state.error,
-                            color = COUITheme.colorScheme.error,
-                            style = COUITheme.textStyles.bodyXS,
+                        CouiNoticeBanner(
+                            message = state.error,
+                            tone = CouiNoticeTone.Error,
                         )
                     }
                 }
@@ -1190,12 +1161,23 @@ private fun NewSessionDialog(
                                 "正在让人物进入场景，模型生成开场可能需要一会儿…",
                                 modifier = Modifier.padding(start = 10.dp),
                                 style = COUITheme.textStyles.bodyXS,
+                                color = COUITheme.colorScheme.labelSecondary,
                             )
                         }
                     }
                 }
             }
         },
+    )
+}
+
+@Composable
+private fun DialogSectionLabel(text: String) {
+    Text(
+        text = text,
+        style = COUITheme.textStyles.bodyS,
+        fontWeight = FontWeight.Medium,
+        color = COUITheme.colorScheme.labelSecondary,
     )
 }
 
@@ -1213,7 +1195,7 @@ private fun ReusableCardPicker(
     val selected = cards.firstOrNull { it.cardId == selectedCardId }
     val selectedTitle = selected?.preview?.get(titleKey)?.jsonPrimitive?.contentOrNull
         ?: selected?.fields?.get(titleKey)?.jsonPrimitive?.contentOrNull
-    Text(label, style = COUITheme.textStyles.bodyM)
+    DialogSectionLabel(label)
     Spacer(Modifier.height(6.dp))
     Box(Modifier.fillMaxWidth()) {
         Button(
@@ -1227,8 +1209,9 @@ private fun ReusableCardPicker(
                 modifier = Modifier.weight(1f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                color = COUITheme.colorScheme.labelPrimary,
             )
+            Spacer(Modifier.width(6.dp))
+            Icon(COUIIcons.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp))
         }
         OverlayListPopup(show = expanded, onDismissRequest = { expanded = false }) {
             ListPopupColumn {
@@ -1279,8 +1262,9 @@ private fun RunPicker(
                 modifier = Modifier.weight(1f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                color = COUITheme.colorScheme.labelPrimary,
             )
+            Spacer(Modifier.width(6.dp))
+            Icon(COUIIcons.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp))
         }
         OverlayListPopup(show = expanded, onDismissRequest = { expanded = false }) {
             ListPopupColumn {

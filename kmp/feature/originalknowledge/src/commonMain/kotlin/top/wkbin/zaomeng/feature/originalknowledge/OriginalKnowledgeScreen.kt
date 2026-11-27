@@ -2,12 +2,15 @@ package top.wkbin.zaomeng.feature.originalknowledge
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -25,7 +28,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.suqi8.coui.kmp.basic.Button
 import io.github.suqi8.coui.kmp.basic.ButtonDefaults
 import io.github.suqi8.coui.kmp.basic.Card
-import io.github.suqi8.coui.kmp.basic.CardDefaults
 import io.github.suqi8.coui.kmp.basic.Chip
 import io.github.suqi8.coui.kmp.basic.CircularProgressIndicator
 import io.github.suqi8.coui.kmp.basic.EmptyState
@@ -33,20 +35,27 @@ import io.github.suqi8.coui.kmp.basic.EmptyStateSizeType
 import io.github.suqi8.coui.kmp.basic.HorizontalDivider
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.IconButton
+import io.github.suqi8.coui.kmp.basic.TagView
+import io.github.suqi8.coui.kmp.basic.TagViewDefaults
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.TextButton
-import io.github.suqi8.coui.kmp.basic.TextField
-import io.github.suqi8.coui.kmp.basic.TextFieldMode
 import io.github.suqi8.coui.kmp.icon.COUIIcons
+import io.github.suqi8.coui.kmp.icon.extended.Info
 import io.github.suqi8.coui.kmp.icon.extended.Refresh
+import io.github.suqi8.coui.kmp.icon.extended.Report
 import io.github.suqi8.coui.kmp.icon.extended.Search
 import io.github.suqi8.coui.kmp.preference.SwitchPreference
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import top.wkbin.zaomeng.data.api.OriginalKnowledgeEntryDto
 import top.wkbin.zaomeng.ui.coui.CouiAlertDialog
+import top.wkbin.zaomeng.ui.coui.CouiLoadingView
+import top.wkbin.zaomeng.ui.coui.CouiNoticeBanner
+import top.wkbin.zaomeng.ui.coui.CouiNoticeTone
 import top.wkbin.zaomeng.ui.coui.CouiPage
+import top.wkbin.zaomeng.ui.coui.CouiTextField
 import top.wkbin.zaomeng.ui.coui.CouiTopBarStyle
 import top.wkbin.zaomeng.ui.coui.isWideWindow
+import top.wkbin.zaomeng.ui.theme.AppDimens
 
 @Composable
 fun OriginalKnowledgeScreen(
@@ -61,13 +70,19 @@ fun OriginalKnowledgeScreen(
         topBarStyle = CouiTopBarStyle.Small,
         onBack = onBack,
         wide = isWideWindow(),
+        horizontalPadding = AppDimens.screenPadding,
+        verticalArrangement = Arrangement.spacedBy(AppDimens.itemSpacing),
         actions = {
             IconButton(
                 onClick = viewModel::rebuild,
                 enabled = !state.rebuilding && state.busyEntryId.isBlank(),
             ) {
                 if (state.rebuilding) {
-                    CircularProgressIndicator(strokeWidth = 2.dp)
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        size = 20.dp,
+                        strokeWidth = 2.dp,
+                    )
                 } else {
                     Icon(COUIIcons.Refresh, contentDescription = "重建原文证据索引")
                 }
@@ -89,16 +104,9 @@ fun OriginalKnowledgeScreen(
         },
     ) {
         item(key = "search") {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                colors = CardDefaults.defaultColors(
-                    color = COUITheme.colorScheme.cardBackground,
-                ),
-            ) {
+            Card(modifier = Modifier.fillMaxWidth()) {
                 Column(
-                    Modifier.padding(14.dp),
+                    Modifier.padding(AppDimens.cardPadding),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
@@ -108,11 +116,10 @@ fun OriginalKnowledgeScreen(
                         color = COUITheme.colorScheme.labelPrimary,
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextField(
+                        CouiTextField(
                             value = state.query,
                             onValueChange = viewModel::updateQuery,
                             label = "人物、事件或原文关键词",
-                            backgroundMode = TextFieldMode.Rectangle,
                             singleLine = true,
                             modifier = Modifier.weight(1f),
                         )
@@ -131,48 +138,29 @@ fun OriginalKnowledgeScreen(
                         title = "只看固定证据",
                         checked = state.pinnedOnly,
                         onCheckedChange = viewModel::setPinnedOnly,
-                        insideMargin = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                        insideMargin = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
                     )
                 }
             }
         }
         if (state.error.isNotBlank() || state.message.isNotBlank()) {
             item(key = "notice") {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    colors = CardDefaults.defaultColors(
-                        color = if (state.error.isNotBlank()) {
-                            COUITheme.colorScheme.containerRed
-                        } else {
-                            COUITheme.colorScheme.containerThemeHalftone
-                        },
-                    ),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            state.error.ifBlank { state.message },
-                            modifier = Modifier.weight(1f),
-                            color = COUITheme.colorScheme.labelPrimary,
-                            style = COUITheme.textStyles.bodyM,
-                        )
-                        TextButton(text = "关闭", onClick = viewModel::dismissNotice)
-                    }
-                }
+                val isError = state.error.isNotBlank()
+                CouiNoticeBanner(
+                    message = state.error.ifBlank { state.message },
+                    tone = if (isError) CouiNoticeTone.Error else CouiNoticeTone.Accent,
+                    icon = if (isError) COUIIcons.Report else COUIIcons.Info,
+                    dismissText = "关闭",
+                    onDismiss = viewModel::dismissNotice,
+                )
             }
         }
         when {
             state.loading -> item(key = "loading") {
-                Row(
-                    Modifier.fillMaxWidth().padding(24.dp),
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    CircularProgressIndicator()
-                }
+                CouiLoadingView(
+                    message = "正在检索原文证据…",
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+                )
             }
 
             state.items.isEmpty() -> item(key = "empty") {
@@ -195,6 +183,7 @@ fun OriginalKnowledgeScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EvidenceCard(
     entry: OriginalKnowledgeEntryDto,
@@ -202,16 +191,15 @@ private fun EvidenceCard(
     onTogglePinned: () -> Unit,
     onEditBoundary: () -> Unit,
 ) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        colors = CardDefaults.defaultColors(
-            color = COUITheme.colorScheme.backgroundWithCard,
-        ),
-    ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(AppDimens.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Column(Modifier.weight(1f)) {
                     Text(
                         entry.title.ifBlank { entry.sourceId },
@@ -220,12 +208,39 @@ private fun EvidenceCard(
                         color = COUITheme.colorScheme.labelPrimary,
                     )
                     Text(
-                        "${entry.sourceId} · 字符 ${entry.location.startChar}–${entry.location.endChar} · ${entry.visibility.visibilityLabel()}",
+                        "${entry.sourceId} · 字符 ${entry.location.startChar}–${entry.location.endChar}",
                         style = COUITheme.textStyles.description,
                         color = COUITheme.colorScheme.labelSecondary,
                     )
                 }
-                if (busy) CircularProgressIndicator(strokeWidth = 2.dp)
+                if (busy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        size = 20.dp,
+                        strokeWidth = 2.dp,
+                    )
+                }
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                TagView(
+                    text = entry.visibility.visibilityLabel(),
+                    colors = TagViewDefaults.tagViewColors(
+                        containerColor = COUITheme.colorScheme.containerThemeHalftone,
+                        contentColor = COUITheme.colorScheme.primaryText,
+                    ),
+                )
+                if (entry.pinned) {
+                    TagView(
+                        text = "已固定",
+                        colors = TagViewDefaults.tagViewColors(
+                            containerColor = COUITheme.colorScheme.containerGreen,
+                            contentColor = COUITheme.colorScheme.green,
+                        ),
+                    )
+                }
             }
             Text(
                 entry.excerpt,
@@ -252,17 +267,20 @@ private fun EvidenceCard(
                     text = if (entry.pinned) "取消固定" else "固定证据",
                     onClick = onTogglePinned,
                     enabled = !busy,
+                    minWidth = 0.dp,
                 )
                 TextButton(
                     text = "校对可知边界",
                     onClick = onEditBoundary,
                     enabled = !busy,
+                    minWidth = 0.dp,
                 )
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BoundaryDialog(
     entry: OriginalKnowledgeEntryDto,
@@ -284,7 +302,7 @@ private fun BoundaryDialog(
         body = {
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 460.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item {
                     Text(
@@ -303,12 +321,19 @@ private fun BoundaryDialog(
                         color = COUITheme.colorScheme.labelPrimary,
                     )
                 }
-                items(VISIBILITIES) { option ->
-                    Chip(
-                        selected = visibility == option,
-                        onClick = { visibility = option },
-                        label = option.visibilityLabel(),
-                    )
+                item {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        VISIBILITIES.forEach { option ->
+                            Chip(
+                                selected = visibility == option,
+                                onClick = { visibility = option },
+                                label = option.visibilityLabel(),
+                            )
+                        }
+                    }
                 }
                 if (visibility in setOf("private", "scene")) {
                     item {
@@ -319,18 +344,25 @@ private fun BoundaryDialog(
                             color = COUITheme.colorScheme.labelPrimary,
                         )
                     }
-                    items(characters, key = { it }) { character ->
-                        Chip(
-                            selected = character in knowers,
-                            onClick = {
-                                knowers = if (character in knowers) {
-                                    knowers - character
-                                } else {
-                                    knowers + character
-                                }
-                            },
-                            label = character,
-                        )
+                    item {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            characters.forEach { character ->
+                                Chip(
+                                    selected = character in knowers,
+                                    onClick = {
+                                        knowers = if (character in knowers) {
+                                            knowers - character
+                                        } else {
+                                            knowers + character
+                                        }
+                                    },
+                                    label = character,
+                                )
+                            }
+                        }
                     }
                 }
             }

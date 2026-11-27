@@ -1,25 +1,24 @@
 package top.wkbin.zaomeng.feature.update
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import io.github.suqi8.coui.kmp.basic.Card
 import io.github.suqi8.coui.kmp.basic.CardListGroup
-import io.github.suqi8.coui.kmp.basic.Text
+import io.github.suqi8.coui.kmp.icon.COUIIcons
+import io.github.suqi8.coui.kmp.icon.extended.Report
+import io.github.suqi8.coui.kmp.preference.PreferenceCategory
 import io.github.suqi8.coui.kmp.preference.SwitchPreference
-import io.github.suqi8.coui.kmp.theme.COUITheme
 import top.wkbin.zaomeng.app.shared.AppMetadata
 import top.wkbin.zaomeng.data.update.AppUpdateDownloadStatus
 import top.wkbin.zaomeng.data.update.AppUpdateUiState
 import top.wkbin.zaomeng.feature.settings.SettingsRow
-import top.wkbin.zaomeng.ui.coui.CouiPageScaffold
+import top.wkbin.zaomeng.ui.coui.CouiNoticeBanner
+import top.wkbin.zaomeng.ui.coui.CouiNoticeTone
+import top.wkbin.zaomeng.ui.coui.CouiPage
 import top.wkbin.zaomeng.ui.coui.CouiTopBarStyle
-import top.wkbin.zaomeng.ui.coui.couiPageScroll
 import top.wkbin.zaomeng.ui.coui.isWideWindow
+import top.wkbin.zaomeng.ui.theme.AppDimens
 
 @Composable
 fun AppUpdateScreen(
@@ -33,32 +32,29 @@ fun AppUpdateScreen(
     val update = state.availableUpdate
     val downloadStatus = state.downloadState.status.takeIf { state.downloadState.version == update?.version }
         ?: AppUpdateDownloadStatus.Idle
-    CouiPageScaffold(
+
+    CouiPage(
         title = "检查更新",
         topBarStyle = CouiTopBarStyle.Small,
         onBack = onBack,
         wide = isWideWindow(),
-    ) { scope ->
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(scope.contentPadding)
-                .padding(horizontal = 16.dp, vertical = 16.dp)
-                .couiPageScroll(scope),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
+    ) {
+        item(key = "update_card") {
+            PreferenceCategory(title = "版本与检查")
             Card(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .padding(horizontal = AppDimens.screenPadding)
+                    .padding(bottom = AppDimens.screenPadding),
             ) {
                 CardListGroup {
-                    item {
+                    item(key = "current_version") {
                         SettingsRow(
                             title = "当前版本",
                             subtitle = AppMetadata.VERSION_NAME,
                             enabled = false,
                         )
                     }
-                    item {
+                    item(key = "check_update") {
                         SettingsRow(
                             title = "检查更新",
                             subtitle = updateStatusText(state, downloadStatus),
@@ -67,7 +63,7 @@ fun AppUpdateScreen(
                             onClick = onCheck,
                         )
                     }
-                    item {
+                    item(key = "startup_check") {
                         SwitchPreference(
                             title = "关闭启动时检查更新",
                             summary = if (startupUpdateCheckDisabled) {
@@ -80,7 +76,7 @@ fun AppUpdateScreen(
                         )
                     }
                     if (update != null) {
-                        item {
+                        item(key = "download_update") {
                             SettingsRow(
                                 title = if (downloadStatus == AppUpdateDownloadStatus.Downloaded) {
                                     "安装 ${update.version}"
@@ -95,12 +91,14 @@ fun AppUpdateScreen(
                     }
                 }
             }
-            if (state.error.isNotBlank()) {
-                Text(
-                    text = state.error,
-                    color = COUITheme.colorScheme.error,
-                    style = COUITheme.textStyles.bodyM,
-                    modifier = Modifier.padding(horizontal = 16.dp),
+        }
+        if (state.error.isNotBlank()) {
+            item(key = "update_error") {
+                CouiNoticeBanner(
+                    message = state.error,
+                    tone = CouiNoticeTone.Error,
+                    icon = COUIIcons.Report,
+                    modifier = Modifier.padding(horizontal = AppDimens.screenPadding),
                 )
             }
         }

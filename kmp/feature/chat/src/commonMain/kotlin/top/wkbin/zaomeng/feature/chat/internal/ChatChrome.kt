@@ -34,10 +34,14 @@ import io.github.suqi8.coui.kmp.basic.CircularProgressIndicator
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.IconButton
 import io.github.suqi8.coui.kmp.basic.Surface
+import io.github.suqi8.coui.kmp.basic.TagView
+import io.github.suqi8.coui.kmp.basic.TagViewDefaults
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.icon.COUIIcons
+import io.github.suqi8.coui.kmp.icon.extended.ChevronForward
 import io.github.suqi8.coui.kmp.icon.extended.More
 import io.github.suqi8.coui.kmp.icon.extended.Refresh
+import io.github.suqi8.coui.kmp.icon.extended.Report
 import io.github.suqi8.coui.kmp.icon.extended.Search
 import io.github.suqi8.coui.kmp.squircle.SquircleShape
 import io.github.suqi8.coui.kmp.theme.COUIRoundCorner
@@ -45,9 +49,13 @@ import io.github.suqi8.coui.kmp.theme.COUITheme
 import top.wkbin.zaomeng.data.api.DialogueSessionDto
 import top.wkbin.zaomeng.feature.chat.insights.consistencyInsight
 import top.wkbin.zaomeng.ui.coui.CouiAlertDialog
+import top.wkbin.zaomeng.ui.coui.CouiLoadingView
+import top.wkbin.zaomeng.ui.coui.CouiNoticeBanner
+import top.wkbin.zaomeng.ui.coui.CouiNoticeTone
 import top.wkbin.zaomeng.ui.coui.CouiPageTopBar
 import top.wkbin.zaomeng.ui.coui.CouiTextField
 import top.wkbin.zaomeng.ui.coui.CouiTopBarStyle
+import top.wkbin.zaomeng.ui.theme.AppDimens
 
 private data class DirectorActionOption(val value: String, val label: String)
 
@@ -69,18 +77,20 @@ internal fun ChatContextStrip(session: DialogueSessionDto, onOpenTools: () -> Un
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(horizontal = AppDimens.screenPadding, vertical = 6.dp)
             .clip(SquircleShape(COUIRoundCorner.Normal.M, COUIRoundCorner.Normal.Weight))
             .clickable(onClick = onOpenTools),
-        color = COUITheme.colorScheme.containerThemeHalftone,
+        shape = SquircleShape(COUIRoundCorner.Normal.M, COUIRoundCorner.Normal.Weight),
+        color = COUITheme.colorScheme.cardBackground,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
                     "${summary.mode} · ${summary.scene}",
@@ -92,22 +102,25 @@ internal fun ChatContextStrip(session: DialogueSessionDto, onOpenTools: () -> Un
                 Text(
                     summary.participants,
                     style = COUITheme.textStyles.bodyXS,
-                    color = COUITheme.colorScheme.primaryText,
+                    color = COUITheme.colorScheme.labelSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                consistencyIssueCount?.let { count ->
-                    Text(
-                        "$count 项一致性提醒，点击查看工具与详情",
-                        style = COUITheme.textStyles.description,
-                        color = COUITheme.colorScheme.error,
-                    )
-                }
             }
-            Text(
-                "工具",
-                style = COUITheme.textStyles.description,
-                color = COUITheme.colorScheme.primary,
+            consistencyIssueCount?.let { count ->
+                TagView(
+                    text = "$count 项提醒",
+                    colors = TagViewDefaults.tagViewColors(
+                        containerColor = COUITheme.colorScheme.containerRed,
+                        contentColor = COUITheme.colorScheme.red,
+                    ),
+                )
+            }
+            Icon(
+                imageVector = COUIIcons.ChevronForward,
+                contentDescription = "打开工具",
+                modifier = Modifier.size(16.dp),
+                tint = COUITheme.colorScheme.labelTertiary,
             )
         }
     }
@@ -241,7 +254,6 @@ internal fun ChatToolOptionsDialog(
                         onClick = { onChoose(option) },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = enabled,
-                        cornerRadius = 10.dp,
                     ) {
                         Column(Modifier.fillMaxWidth()) {
                             Text(option.label, fontWeight = FontWeight.SemiBold)
@@ -273,35 +285,22 @@ internal fun ChatToolOptionsDialog(
 
 @Composable
 internal fun ChatLoading(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator()
-            Text(
-                "正在打开这段故事…",
-                modifier = Modifier.padding(top = 12.dp),
-                color = COUITheme.colorScheme.labelSecondary,
-            )
-        }
-    }
+    CouiLoadingView(
+        message = "正在打开这段故事…",
+        modifier = modifier.fillMaxSize(),
+    )
 }
 
 @Composable
 internal fun MissingChat(error: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(
-            modifier = Modifier.padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text("暂时无法打开会话", style = COUITheme.textStyles.headlineXS)
-            if (error.isNotBlank()) {
-                Text(
-                    error,
-                    modifier = Modifier.padding(top = 8.dp),
-                    color = COUITheme.colorScheme.error,
-                    style = COUITheme.textStyles.bodyM,
-                )
-            }
-            Button(onClick = onRetry, modifier = Modifier.padding(top = 16.dp)) { Text("重试") }
-        }
+    Box(modifier.fillMaxSize().padding(AppDimens.screenPadding), contentAlignment = Alignment.Center) {
+        CouiNoticeBanner(
+            title = "暂时无法打开会话",
+            message = error.ifBlank { "会话载入失败，请稍后重试。" },
+            tone = CouiNoticeTone.Error,
+            icon = COUIIcons.Report,
+            actionText = "重试",
+            onAction = onRetry,
+        )
     }
 }

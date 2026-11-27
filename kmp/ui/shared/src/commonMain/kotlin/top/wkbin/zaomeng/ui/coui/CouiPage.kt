@@ -2,7 +2,10 @@
 
 package top.wkbin.zaomeng.ui.coui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -10,12 +13,21 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -34,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.suqi8.coui.kmp.basic.COUIScrollBehavior
 import io.github.suqi8.coui.kmp.basic.FabPosition
+import io.github.suqi8.coui.kmp.basic.HorizontalDivider
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.IconButton
 import io.github.suqi8.coui.kmp.basic.Scaffold
@@ -41,6 +54,7 @@ import io.github.suqi8.coui.kmp.basic.ScrollBehavior
 import io.github.suqi8.coui.kmp.basic.SmallTopAppBar
 import io.github.suqi8.coui.kmp.basic.SnackbarHost
 import io.github.suqi8.coui.kmp.basic.SnackbarHostState
+import io.github.suqi8.coui.kmp.basic.Surface
 import io.github.suqi8.coui.kmp.basic.ToolbarPosition
 import io.github.suqi8.coui.kmp.basic.TopAppBar
 import io.github.suqi8.coui.kmp.basic.TopAppBarDefaults
@@ -54,6 +68,7 @@ import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.suqi8.coui.kmp.utils.overScrollVertical
 import io.github.suqi8.coui.kmp.utils.rememberCOUIFlingBehavior
 import io.github.suqi8.coui.kmp.utils.scrollEndHaptic
+import top.wkbin.zaomeng.ui.theme.AppDimens
 
 /** The outer scaffold's floating navigation clearance, including its system bar inset. */
 val LocalCouiNavigationPadding = staticCompositionLocalOf<PaddingValues> { PaddingValues(0.dp) }
@@ -107,6 +122,29 @@ fun isWideWindow(): Boolean {
         val width = size.width.toDp()
         val height = size.height.toDp()
         width >= 840.dp || (width >= 600.dp && height < width)
+    }
+}
+
+/**
+ * Centers content within [maxWidth] on wide windows while filling available width on compact screens.
+ */
+@Composable
+fun CouiCenteredContent(
+    modifier: Modifier = Modifier,
+    maxWidth: Dp = AppDimens.compactContentMaxWidth,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Box(
+            modifier = Modifier
+                .then(if (maxWidth != Dp.Unspecified) Modifier.widthIn(max = maxWidth) else Modifier)
+                .fillMaxWidth(),
+        ) {
+            content()
+        }
     }
 }
 
@@ -199,9 +237,39 @@ private class PageContentPadding(
     override fun calculateBottomPadding(): Dp = innerPadding.calculateBottomPadding() + bottomSpacing
 }
 
+/** Combines scaffold [contentPadding] with extra list insets during layout so scrolling remains edge-to-edge. */
+@Stable
+class ExtraPaddingValues(
+    private val base: PaddingValues,
+    private val start: Dp = 0.dp,
+    private val top: Dp = 0.dp,
+    private val end: Dp = 0.dp,
+    private val bottom: Dp = 0.dp,
+) : PaddingValues {
+    override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp =
+        base.calculateLeftPadding(layoutDirection) + if (layoutDirection == LayoutDirection.Ltr) start else end
+
+    override fun calculateTopPadding(): Dp = base.calculateTopPadding() + top
+
+    override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp =
+        base.calculateRightPadding(layoutDirection) + if (layoutDirection == LayoutDirection.Ltr) end else start
+
+    override fun calculateBottomPadding(): Dp = base.calculateBottomPadding() + bottom
+}
+
+@Composable
+fun CouiPageContentScope.rememberScrollPadding(
+    horizontal: Dp = 0.dp,
+    top: Dp = 0.dp,
+    bottom: Dp = 24.dp,
+): PaddingValues = remember(contentPadding, horizontal, top, bottom) {
+    ExtraPaddingValues(contentPadding, start = horizontal, top = top, end = horizontal, bottom = bottom)
+}
+
 /**
  * A [CouiPageScaffold] whose content is a lazy list with the page scroll behaviour and a scroll bar.
  *
+ * @param maxContentWidth Caps single-column content width on wide windows while keeping the scroll bar at the window edge.
  * @param overlays Dialogs and bottom sheets of the page. They live here, beside the list, so they
  *   are not disposed when a lazy item scrolls out of view.
  */
@@ -217,7 +285,12 @@ fun CouiPage(
     actions: @Composable RowScope.() -> Unit = {},
     topBarBottomContent: @Composable () -> Unit = {},
     snackbarHostState: SnackbarHostState? = null,
+    bottomBar: @Composable () -> Unit = {},
+    floatingActionButton: @Composable () -> Unit = {},
     listState: LazyListState = rememberLazyListState(),
+    maxContentWidth: Dp = AppDimens.compactContentMaxWidth,
+    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
+    horizontalPadding: Dp = 0.dp,
     overlays: @Composable () -> Unit = {},
     content: LazyListScope.() -> Unit,
 ) {
@@ -232,23 +305,124 @@ fun CouiPage(
         actions = actions,
         topBarBottomContent = topBarBottomContent,
         snackbarHostState = snackbarHostState,
+        bottomBar = bottomBar,
+        floatingActionButton = floatingActionButton,
     ) { scope ->
-        Box(Modifier.fillMaxSize()) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.couiPageScroll(scope),
-                contentPadding = scope.contentPadding,
-                flingBehavior = rememberCOUIFlingBehavior(),
+        CouiPageList(
+            scope = scope,
+            listState = listState,
+            maxContentWidth = maxContentWidth,
+            verticalArrangement = verticalArrangement,
+            horizontalPadding = horizontalPadding,
+            content = content,
+        )
+        overlays()
+    }
+}
+
+/**
+ * Scrollable COUI lazy column with fling behavior, overscroll, and edge scrollbar.
+ */
+@Composable
+fun CouiPageList(
+    scope: CouiPageContentScope,
+    modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState(),
+    maxContentWidth: Dp = AppDimens.compactContentMaxWidth,
+    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
+    horizontalPadding: Dp = 0.dp,
+    topExtra: Dp = 0.dp,
+    bottomExtra: Dp = 32.dp,
+    content: LazyListScope.() -> Unit,
+) {
+    val listPadding = scope.rememberScrollPadding(horizontal = horizontalPadding, top = topExtra, bottom = 0.dp)
+    Box(modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .then(if (maxContentWidth != Dp.Unspecified) Modifier.widthIn(max = maxContentWidth) else Modifier)
+                .fillMaxWidth()
+                .couiPageScroll(scope),
+            contentPadding = listPadding,
+            verticalArrangement = verticalArrangement,
+            flingBehavior = rememberCOUIFlingBehavior(),
+        ) {
+            content()
+            item(key = "coui_page_tail") { Spacer(Modifier.height(bottomExtra)) }
+        }
+        VerticalScrollBar(
+            adapter = rememberScrollBarAdapter(listState),
+            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+            trackPadding = scope.contentPadding,
+        )
+    }
+}
+
+/**
+ * Scrollable COUI adaptive grid with fling behavior, overscroll, and edge scrollbar.
+ */
+@Composable
+fun CouiPageGrid(
+    scope: CouiPageContentScope,
+    modifier: Modifier = Modifier,
+    columns: GridCells = GridCells.Adaptive(minSize = 340.dp),
+    gridState: LazyGridState = rememberLazyGridState(),
+    horizontalPadding: Dp = AppDimens.screenPadding,
+    topExtra: Dp = 4.dp,
+    bottomExtra: Dp = 32.dp,
+    verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(AppDimens.itemSpacing),
+    horizontalArrangement: Arrangement.Horizontal = Arrangement.spacedBy(AppDimens.itemSpacing),
+    content: LazyGridScope.() -> Unit,
+) {
+    val gridPadding = scope.rememberScrollPadding(horizontal = horizontalPadding, top = topExtra, bottom = bottomExtra)
+    Box(modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            columns = columns,
+            state = gridState,
+            modifier = Modifier.fillMaxSize().couiGridScroll(scope),
+            contentPadding = gridPadding,
+            verticalArrangement = verticalArrangement,
+            horizontalArrangement = horizontalArrangement,
+            flingBehavior = rememberCOUIFlingBehavior(),
+            content = content,
+        )
+        VerticalScrollBar(
+            adapter = rememberScrollBarAdapter(gridState),
+            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+            trackPadding = scope.contentPadding,
+        )
+    }
+}
+
+/**
+ * Standard COUI pinned bottom action bar with hairline top divider and navigation-bar clearance.
+ */
+@Composable
+fun CouiBottomBar(
+    modifier: Modifier = Modifier,
+    maxContentWidth: Dp = AppDimens.compactContentMaxWidth,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = COUITheme.colorScheme.bottomBar,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
+            HorizontalDivider()
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center,
             ) {
-                content()
-                item(key = "coui_page_tail") { Spacer(Modifier.height(32.dp)) }
+                Column(
+                    modifier = Modifier
+                        .then(if (maxContentWidth != Dp.Unspecified) Modifier.widthIn(max = maxContentWidth) else Modifier)
+                        .fillMaxWidth()
+                        .padding(horizontal = AppDimens.screenPadding, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    content = content,
+                )
             }
-            VerticalScrollBar(
-                adapter = rememberScrollBarAdapter(listState),
-                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
-                trackPadding = scope.contentPadding,
-            )
-            overlays()
         }
     }
 }

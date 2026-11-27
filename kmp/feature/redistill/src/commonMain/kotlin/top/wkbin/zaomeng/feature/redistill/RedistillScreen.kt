@@ -3,14 +3,14 @@ package top.wkbin.zaomeng.feature.redistill
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,8 +37,12 @@ import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.TextButton
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.Create
+import io.github.suqi8.coui.kmp.icon.extended.ExpandMore
+import io.github.suqi8.coui.kmp.icon.extended.Info
+import io.github.suqi8.coui.kmp.icon.extended.Report
 import io.github.suqi8.coui.kmp.icon.extended.UploadCloud
 import io.github.suqi8.coui.kmp.overlay.OverlayListPopup
+import io.github.suqi8.coui.kmp.preference.PreferenceCategory
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import org.koin.compose.koinInject
 import top.wkbin.zaomeng.data.api.RedistillSegmentDto
@@ -47,11 +51,16 @@ import top.wkbin.zaomeng.platform.formatOneDecimal
 import top.wkbin.zaomeng.platform.rememberDocumentPicker
 import top.wkbin.zaomeng.platform.rememberNotificationPermissionRequester
 import top.wkbin.zaomeng.ui.coui.CouiAlertDialog
+import top.wkbin.zaomeng.ui.coui.CouiBottomBar
+import top.wkbin.zaomeng.ui.coui.CouiLoadingView
+import top.wkbin.zaomeng.ui.coui.CouiNoticeBanner
+import top.wkbin.zaomeng.ui.coui.CouiNoticeTone
+import top.wkbin.zaomeng.ui.coui.CouiPageList
 import top.wkbin.zaomeng.ui.coui.CouiPageScaffold
 import top.wkbin.zaomeng.ui.coui.CouiTextField
 import top.wkbin.zaomeng.ui.coui.CouiTopBarStyle
-import top.wkbin.zaomeng.ui.coui.couiPageScroll
 import top.wkbin.zaomeng.ui.coui.isWideWindow
+import top.wkbin.zaomeng.ui.theme.AppDimens
 
 @Composable
 fun RedistillScreen(
@@ -99,8 +108,35 @@ fun RedistillScreen(
     CouiPageScaffold(
         title = "继续蒸馏",
         topBarStyle = CouiTopBarStyle.Small,
+        modifier = Modifier.imePadding(),
         onBack = onBack,
         wide = isWideWindow(),
+        bottomBar = {
+            if (!state.loading) {
+                CouiBottomBar {
+                    if (state.error.isNotBlank()) {
+                        CouiNoticeBanner(
+                            message = state.error,
+                            tone = CouiNoticeTone.Error,
+                            icon = COUIIcons.Report,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    Button(
+                        onClick = ::requestRedistill,
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !state.submitting,
+                        colors = ButtonDefaults.buttonColorsPrimary(),
+                    ) {
+                        if (state.submitting) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), size = 20.dp, strokeWidth = 2.dp)
+                            Spacer(Modifier.size(8.dp))
+                        }
+                        Text(if (state.submitting) "正在启动…" else "开始这一轮蒸馏")
+                    }
+                }
+            }
+        },
     ) { scope ->
         if (showEstimateConfirmation) state.samplingPlan?.let { plan ->
             CouiAlertDialog(
@@ -121,42 +157,58 @@ fun RedistillScreen(
             )
         }
         if (state.loading) {
-            Box(Modifier.fillMaxSize().padding(scope.contentPadding), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
+            CouiLoadingView(
+                message = "正在载入本轮设置…",
+                modifier = Modifier.fillMaxSize().padding(scope.contentPadding),
+            )
             return@CouiPageScaffold
         }
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(scope.contentPadding).couiPageScroll(scope),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+        CouiPageList(
+            scope = scope,
+            verticalArrangement = Arrangement.spacedBy(AppDimens.itemSpacing),
         ) {
-            item {
-                Text(
-                    "可以沿用当前正文，换入新的 TXT 书段，或从原文中选择推荐片段。已有资料会作为基线继续补充。",
-                    color = COUITheme.colorScheme.labelSecondary,
+            item(key = "intro_banner") {
+                CouiNoticeBanner(
+                    message = "可以沿用当前正文，换入新的 TXT 书段，或从原文中选择推荐片段。已有资料会作为基线继续补充。",
+                    tone = CouiNoticeTone.Info,
+                    icon = COUIIcons.Info,
+                    modifier = Modifier.padding(horizontal = AppDimens.screenPadding),
                 )
             }
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    CouiTextField(
-                        value = state.characters,
-                        onValueChange = viewModel::updateCharacters,
-                        modifier = Modifier.fillMaxWidth(),
-                        label = "本轮人物",
-                        singleLine = false,
-                        minLines = 2,
-                    )
-                    Text(
-                        "可新增人物，用逗号、顿号或换行分隔。",
-                        style = COUITheme.textStyles.bodyXS,
-                        color = COUITheme.colorScheme.labelSecondary,
-                    )
+            item(key = "characters_card") {
+                PreferenceCategory(title = "蒸馏目标")
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AppDimens.screenPadding),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(AppDimens.cardPadding),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CouiTextField(
+                            value = state.characters,
+                            onValueChange = viewModel::updateCharacters,
+                            modifier = Modifier.fillMaxWidth(),
+                            label = "本轮人物",
+                            singleLine = false,
+                            minLines = 2,
+                        )
+                        Text(
+                            "可新增人物，用逗号、顿号或换行分隔。",
+                            style = COUITheme.textStyles.bodyXS,
+                            color = COUITheme.colorScheme.labelSecondary,
+                        )
+                    }
                 }
             }
-            item {
-                Card {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item(key = "source_card") {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AppDimens.screenPadding),
+                ) {
+                    Column(Modifier.padding(AppDimens.cardPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("换入新书段", style = COUITheme.textStyles.headlineXS)
                         Button(
                             onClick = { documentPicker() },
@@ -195,12 +247,17 @@ fun RedistillScreen(
                     }
                 }
             }
-            item {
-                RecommendationHeader(state = state, viewModel = viewModel)
+            item(key = "recommendation_header") {
+                Column(modifier = Modifier.padding(horizontal = AppDimens.screenPadding)) {
+                    RecommendationHeader(state = state, viewModel = viewModel)
+                }
             }
             state.suggestions.forEach { group ->
                 item(key = "recommendation-${group.character}") {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = AppDimens.screenPadding),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         Text(group.character, style = COUITheme.textStyles.headlineXS, fontWeight = FontWeight.SemiBold)
                         if (group.suggestions.weakFieldLabels.isNotEmpty()) {
                             Text(
@@ -216,57 +273,57 @@ fun RedistillScreen(
                     key = { segment -> redistillSegmentKey(group.character, segment.segmentId) },
                 ) { segment ->
                     val key = redistillSegmentKey(group.character, segment.segmentId)
-                    SegmentCard(
-                        segment = segment,
-                        selected = key in state.selectedSegmentKeys,
-                        onSelect = { viewModel.selectSegment(group.character, segment.segmentId) },
-                    )
+                    Column(modifier = Modifier.padding(horizontal = AppDimens.screenPadding)) {
+                        SegmentCard(
+                            segment = segment,
+                            selected = key in state.selectedSegmentKeys,
+                            onSelect = { viewModel.selectSegment(group.character, segment.segmentId) },
+                        )
+                    }
                 }
             }
             if (state.suggestions.isNotEmpty()) {
-                item {
+                item(key = "selected_segments_note") {
                     Text(
                         "已选择 ${state.selectedSegments.size} 段；使用推荐片段时，本轮每位人物至少需要一段。",
+                        modifier = Modifier.padding(horizontal = AppDimens.screenPadding),
                         style = COUITheme.textStyles.bodyXS,
                         color = COUITheme.colorScheme.labelSecondary,
                     )
                 }
             }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CouiTextField(
-                        value = state.maxSentences,
-                        onValueChange = viewModel::updateMaxSentences,
-                        modifier = Modifier.weight(1f),
-                        label = "每批句数",
-                    )
-                    CouiTextField(
-                        value = state.maxChars,
-                        onValueChange = viewModel::updateMaxChars,
-                        modifier = Modifier.weight(1f),
-                        label = "每批字符",
-                    )
+            item(key = "sampling_bounds") {
+                PreferenceCategory(title = "取样设置")
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AppDimens.screenPadding),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(AppDimens.cardPadding),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        CouiTextField(
+                            value = state.maxSentences,
+                            onValueChange = viewModel::updateMaxSentences,
+                            modifier = Modifier.weight(1f),
+                            label = "每批句数",
+                        )
+                        CouiTextField(
+                            value = state.maxChars,
+                            onValueChange = viewModel::updateMaxChars,
+                            modifier = Modifier.weight(1f),
+                            label = "每批字符",
+                        )
+                    }
                 }
             }
-            item {
-                RedistillSamplingPlanCard(
-                    state = state,
-                    onRetry = viewModel::refreshSamplingEstimate,
-                )
-            }
-            if (state.error.isNotBlank()) {
-                item { Text(state.error, color = COUITheme.colorScheme.error) }
-            }
-            item {
-                Button(
-                    onClick = ::requestRedistill,
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !state.submitting,
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) {
-                    if (state.submitting) CircularProgressIndicator(modifier = Modifier.size(20.dp), size = 20.dp, strokeWidth = 2.dp)
-                    Spacer(Modifier.size(8.dp))
-                    Text(if (state.submitting) "正在启动…" else "开始这一轮蒸馏")
+            item(key = "sampling_plan") {
+                Column(modifier = Modifier.padding(horizontal = AppDimens.screenPadding)) {
+                    RedistillSamplingPlanCard(
+                        state = state,
+                        onRetry = viewModel::refreshSamplingEstimate,
+                    )
                 }
             }
         }
@@ -279,12 +336,15 @@ private fun RedistillSamplingPlanCard(
     onRetry: () -> Unit,
 ) {
     when {
-        state.estimatingSampling -> Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CircularProgressIndicator(modifier = Modifier.size(18.dp), size = 18.dp, strokeWidth = 2.dp)
-            Text("正在估算本轮蒸馏…", color = COUITheme.colorScheme.labelSecondary)
+        state.estimatingSampling -> Card(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.padding(AppDimens.cardPadding),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), size = 18.dp, strokeWidth = 2.dp)
+                Text("正在估算本轮蒸馏…", color = COUITheme.colorScheme.labelSecondary)
+            }
         }
 
         state.samplingPlan != null -> state.samplingPlan.let { plan ->
@@ -292,10 +352,10 @@ private fun RedistillSamplingPlanCard(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.padding(AppDimens.cardPadding),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text("本轮蒸馏预估", style = COUITheme.textStyles.bodyM)
+                    Text("本轮蒸馏预估", style = COUITheme.textStyles.bodyM, fontWeight = FontWeight.Medium)
                     Text(
                         "约 ${plan.totalCalls} 次模型调用 · ${plan.tokenLow.readableCount()}–${plan.tokenHigh.readableCount()} tokens",
                         style = COUITheme.textStyles.bodyM,
@@ -309,18 +369,13 @@ private fun RedistillSamplingPlanCard(
             }
         }
 
-        state.samplingEstimateError.isNotBlank() -> Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                state.samplingEstimateError,
-                modifier = Modifier.weight(1f),
-                style = COUITheme.textStyles.bodyXS,
-                color = COUITheme.colorScheme.error,
-            )
-            TextButton(text = "重试", onClick = onRetry, minWidth = 0.dp)
-        }
+        state.samplingEstimateError.isNotBlank() -> CouiNoticeBanner(
+            message = state.samplingEstimateError,
+            tone = CouiNoticeTone.Error,
+            icon = COUIIcons.Report,
+            actionText = "重试",
+            onAction = onRetry,
+        )
     }
 }
 
@@ -328,8 +383,8 @@ private fun RedistillSamplingPlanCard(
 private fun RecommendationHeader(state: RedistillUiState, viewModel: RedistillViewModel) {
     var expanded by remember { mutableStateOf(false) }
     val characters = parseRedistillCharacters(state.characters)
-    Card {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(AppDimens.cardPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("从原文推荐片段", style = COUITheme.textStyles.headlineXS)
             Box(Modifier.fillMaxWidth()) {
                 Button(
@@ -338,11 +393,19 @@ private fun RecommendationHeader(state: RedistillUiState, viewModel: RedistillVi
                     minWidth = 0.dp,
                     colors = ButtonDefaults.buttonColors(),
                 ) {
-                    Text(
-                        if (state.recommendationCharacters.isEmpty()) "选择人物"
-                        else "已选 ${state.recommendationCharacters.size}/${characters.size} 人",
-                        Modifier.weight(1f),
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (state.recommendationCharacters.isEmpty()) "选择人物"
+                            else "已选 ${state.recommendationCharacters.size}/${characters.size} 人",
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.size(8.dp))
+                        Icon(COUIIcons.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp))
+                    }
                 }
                 OverlayListPopup(show = expanded, onDismissRequest = { expanded = false }) {
                     ListPopupColumn {
@@ -382,7 +445,7 @@ private fun SegmentCard(segment: RedistillSegmentDto, selected: Boolean, onSelec
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.defaultColors(
             color = if (selected) COUITheme.colorScheme.containerThemeHalftone
-            else COUITheme.colorScheme.backgroundWithCard,
+            else COUITheme.colorScheme.cardBackground,
         ),
         onClick = onSelect,
     ) {

@@ -32,7 +32,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.suqi8.coui.kmp.basic.Button
 import io.github.suqi8.coui.kmp.basic.ButtonDefaults
 import io.github.suqi8.coui.kmp.basic.Card
-import io.github.suqi8.coui.kmp.basic.CardDefaults
 import io.github.suqi8.coui.kmp.basic.Chip
 import io.github.suqi8.coui.kmp.basic.CircularProgressIndicator
 import io.github.suqi8.coui.kmp.basic.DropdownImpl
@@ -43,12 +42,15 @@ import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.IconButton
 import io.github.suqi8.coui.kmp.basic.ListPopupColumn
 import io.github.suqi8.coui.kmp.basic.TabRow
+import io.github.suqi8.coui.kmp.basic.TagView
+import io.github.suqi8.coui.kmp.basic.TagViewDefaults
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.TextButton
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.Add
 import io.github.suqi8.coui.kmp.icon.extended.Delete
 import io.github.suqi8.coui.kmp.icon.extended.Edit
+import io.github.suqi8.coui.kmp.icon.extended.Info
 import io.github.suqi8.coui.kmp.icon.extended.Lock
 import io.github.suqi8.coui.kmp.icon.extended.More
 import io.github.suqi8.coui.kmp.icon.extended.Refresh
@@ -61,12 +63,17 @@ import top.wkbin.zaomeng.data.api.SaveWorldFactRequest
 import top.wkbin.zaomeng.data.api.WorldFactDto
 import top.wkbin.zaomeng.data.api.WorldTimelineItemDto
 import top.wkbin.zaomeng.ui.coui.CouiAlertDialog
+import top.wkbin.zaomeng.ui.coui.CouiLoadingView
+import top.wkbin.zaomeng.ui.coui.CouiNoticeBanner
+import top.wkbin.zaomeng.ui.coui.CouiNoticeTone
+import top.wkbin.zaomeng.ui.coui.CouiPageContentScope
+import top.wkbin.zaomeng.ui.coui.CouiPageList
 import top.wkbin.zaomeng.ui.coui.CouiPageScaffold
 import top.wkbin.zaomeng.ui.coui.CouiTextField
 import top.wkbin.zaomeng.ui.coui.CouiTopBarStyle
-import top.wkbin.zaomeng.ui.coui.couiPageScroll
 import top.wkbin.zaomeng.ui.coui.isWideWindow
 import top.wkbin.zaomeng.ui.format.toLocalDateTimeDisplay
+import top.wkbin.zaomeng.ui.theme.AppDimens
 
 private val factCategories = listOf(
     "event" to "事件",
@@ -151,10 +158,10 @@ fun WorldTimelineScreen(
         }
 
         when {
-            state.loading -> Box(
-                Modifier.fillMaxSize().padding(scope.contentPadding),
-                contentAlignment = Alignment.Center,
-            ) { CircularProgressIndicator() }
+            state.loading -> CouiLoadingView(
+                message = "正在载入时间线…",
+                modifier = Modifier.fillMaxSize().padding(scope.contentPadding),
+            )
             state.memory == null -> EmptyStatePage(
                 text = state.error.ifBlank { "故事记忆读取失败。" },
                 onRetry = viewModel::load,
@@ -162,18 +169,18 @@ fun WorldTimelineScreen(
             )
             else -> {
                 val memory = requireNotNull(state.memory)
-                val contentModifier = Modifier.padding(scope.contentPadding).couiPageScroll(scope)
                 if (selectedTab == 0) {
                     TimelineContent(
+                        scope = scope,
                         items = memory.timeline,
                         notice = state.error.ifBlank { state.message },
                         noticeIsError = state.error.isNotBlank(),
                         onDismissNotice = viewModel::dismissNotice,
                         onOpenChat = { sessionId -> onOpenChat(viewModel.runId, sessionId) },
-                        modifier = contentModifier,
                     )
                 } else {
                     FactsContent(
+                        scope = scope,
                         facts = memory.facts,
                         notice = state.error.ifBlank { state.message },
                         noticeIsError = state.error.isNotBlank(),
@@ -184,7 +191,6 @@ fun WorldTimelineScreen(
                         onToggleLock = viewModel::toggleLocked,
                         onDelete = { deletingFact = it },
                         onOpenChat = { sessionId -> onOpenChat(viewModel.runId, sessionId) },
-                        modifier = contentModifier,
                     )
                 }
             }
@@ -194,6 +200,7 @@ fun WorldTimelineScreen(
 
 @Composable
 private fun TimelineContent(
+    scope: CouiPageContentScope,
     items: List<WorldTimelineItemDto>,
     notice: String,
     noticeIsError: Boolean,
@@ -208,10 +215,11 @@ private fun TimelineContent(
         items.filter { selectedCharacter.isBlank() || selectedCharacter in it.participants }
             .let { if (newestFirst) it.asReversed() else it }
     }
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    CouiPageList(
+        scope = scope,
+        modifier = modifier,
+        horizontalPadding = AppDimens.screenPadding,
+        verticalArrangement = Arrangement.spacedBy(AppDimens.itemSpacing),
     ) {
         item {
             FilterBar(
@@ -235,6 +243,7 @@ private fun TimelineContent(
 
 @Composable
 private fun FactsContent(
+    scope: CouiPageContentScope,
     facts: List<WorldFactDto>,
     notice: String,
     noticeIsError: Boolean,
@@ -256,10 +265,11 @@ private fun FactsContent(
                 (selectedCharacter.isBlank() || selectedCharacter in it.characters)
         }.groupForDisplay()
     }
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    CouiPageList(
+        scope = scope,
+        modifier = modifier,
+        horizontalPadding = AppDimens.screenPadding,
+        verticalArrangement = Arrangement.spacedBy(AppDimens.itemSpacing),
     ) {
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -419,15 +429,16 @@ private fun CharacterFilter(
 private fun TimelineCard(item: WorldTimelineItemDto, onOpenChat: (String) -> Unit) {
     val warning = item.consistencyStatus !in listOf("", "pass")
     Card(
-        colors = CardDefaults.defaultColors(
-            color = if (warning) COUITheme.colorScheme.errorTextBg
-            else COUITheme.colorScheme.backgroundWithCard,
+        modifier = Modifier.fillMaxWidth(),
+        colors = io.github.suqi8.coui.kmp.basic.CardDefaults.defaultColors(
+            color = if (warning) COUITheme.colorScheme.containerRed
+            else COUITheme.colorScheme.cardBackground,
         ),
     ) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Column(Modifier.fillMaxWidth().padding(AppDimens.cardPadding), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (warning) {
-                    Icon(COUIIcons.Report, contentDescription = null, tint = COUITheme.colorScheme.error)
+                    Icon(COUIIcons.Report, contentDescription = null, tint = COUITheme.colorScheme.red)
                     Spacer(Modifier.width(8.dp))
                 }
                 Text(
@@ -441,7 +452,11 @@ private fun TimelineCard(item: WorldTimelineItemDto, onOpenChat: (String) -> Uni
             }
             MetadataLine(item.timeHint, item.location, item.participants.joinToString("、"))
             if (warning) {
-                Text("这一轮存在一致性警告，建议进入来源会话检查。", style = COUITheme.textStyles.bodyXS)
+                Text(
+                    "这一轮存在一致性警告，建议进入来源会话检查。",
+                    style = COUITheme.textStyles.bodyXS,
+                    color = COUITheme.colorScheme.red,
+                )
             }
             SourceAction(item.sourceSessionId, item.updatedAt, onOpenChat)
         }
@@ -457,29 +472,46 @@ private fun FactCard(
     onDelete: () -> Unit,
     onOpenChat: (String) -> Unit,
 ) {
-    Card(
-        colors = CardDefaults.defaultColors(
-            color = if (fact.locked) COUITheme.colorScheme.containerThemeHalftone
-            else COUITheme.colorScheme.backgroundWithCard,
-        ),
-    ) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Row(verticalAlignment = Alignment.Top) {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        categoryLabel(fact.category) + if (!fact.active) " · 已停用" else "",
-                        style = COUITheme.textStyles.buttonS,
-                        color = COUITheme.colorScheme.primary,
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(AppDimens.cardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TagView(
+                    text = categoryLabel(fact.category),
+                    colors = TagViewDefaults.tagViewColors(
+                        containerColor = COUITheme.colorScheme.containerThemeHalftone,
+                        contentColor = COUITheme.colorScheme.primaryText,
+                    ),
+                )
+                if (!fact.active) {
+                    TagView(
+                        text = "已停用",
+                        colors = TagViewDefaults.tagViewColors(
+                            containerColor = COUITheme.colorScheme.surfaceWithCard,
+                            contentColor = COUITheme.colorScheme.labelSecondary,
+                        ),
                     )
-                    Text(fact.summary, style = COUITheme.textStyles.bodyXL)
+                }
+                if (fact.locked) {
+                    TagView(
+                        text = "已锁定",
+                        colors = TagViewDefaults.tagViewColors(
+                            containerColor = COUITheme.colorScheme.containerViolet,
+                            contentColor = COUITheme.colorScheme.violet,
+                        ),
+                    )
                 }
             }
+            Text(fact.summary, style = COUITheme.textStyles.bodyXL)
             MetadataLine(fact.timeHint, fact.location, fact.characters.joinToString("、"))
             if (fact.locked) {
                 Text(
                     "已锁定：后续对话会优先遵守这条事实。",
                     style = COUITheme.textStyles.bodyXS,
-                    color = COUITheme.colorScheme.labelPrimary,
+                    color = COUITheme.colorScheme.labelSecondary,
                 )
             }
             Row(
@@ -735,17 +767,13 @@ private fun SettingSwitch(label: String, checked: Boolean, onCheckedChange: (Boo
 
 @Composable
 private fun Notice(text: String, error: Boolean, onDismiss: () -> Unit) {
-    Card(
-        colors = CardDefaults.defaultColors(
-            color = if (error) COUITheme.colorScheme.errorTextBg
-            else COUITheme.colorScheme.containerThemeHalftone,
-        ),
-    ) {
-        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(text, modifier = Modifier.weight(1f), style = COUITheme.textStyles.bodyXS)
-            TextButton(text = "关闭", onClick = onDismiss, minWidth = 0.dp)
-        }
-    }
+    CouiNoticeBanner(
+        message = text,
+        tone = if (error) CouiNoticeTone.Error else CouiNoticeTone.Accent,
+        icon = if (error) COUIIcons.Report else COUIIcons.Info,
+        dismissText = "关闭",
+        onDismiss = onDismiss,
+    )
 }
 
 @Composable

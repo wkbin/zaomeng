@@ -53,8 +53,10 @@ import io.github.suqi8.coui.kmp.icon.extended.Create
 import io.github.suqi8.coui.kmp.icon.extended.Delete
 import io.github.suqi8.coui.kmp.icon.extended.ExpandLess
 import io.github.suqi8.coui.kmp.icon.extended.ExpandMore
+import io.github.suqi8.coui.kmp.icon.extended.Info
 import io.github.suqi8.coui.kmp.icon.extended.Ok
 import io.github.suqi8.coui.kmp.icon.extended.Refresh
+import io.github.suqi8.coui.kmp.icon.extended.Report
 import io.github.suqi8.coui.kmp.icon.extended.VolumeOff
 import io.github.suqi8.coui.kmp.icon.extended.VolumeUp
 import io.github.suqi8.coui.kmp.theme.COUITheme
@@ -66,9 +68,16 @@ import org.koin.compose.viewmodel.koinViewModel
 import top.wkbin.zaomeng.platform.PlatformTts
 import top.wkbin.zaomeng.platform.rememberPlatformTts
 import top.wkbin.zaomeng.ui.coui.CouiAlertDialog
+import top.wkbin.zaomeng.ui.coui.CouiBottomBar
+import top.wkbin.zaomeng.ui.coui.CouiLoadingView
+import top.wkbin.zaomeng.ui.coui.CouiNoticeBanner
+import top.wkbin.zaomeng.ui.coui.CouiNoticeTone
+import top.wkbin.zaomeng.ui.coui.CouiPageContentScope
+import top.wkbin.zaomeng.ui.coui.CouiPageList
 import top.wkbin.zaomeng.ui.coui.CouiPageScaffold
 import top.wkbin.zaomeng.ui.coui.CouiTopBarStyle
 import top.wkbin.zaomeng.ui.coui.isWideWindow
+import top.wkbin.zaomeng.ui.theme.AppDimens
 
 @Composable
 fun PersonaScreen(
@@ -226,7 +235,7 @@ fun PersonaContent(
             state.isSillyTavernCard -> SillyTavernCardEditor(
                 state = state,
                 onFieldChange = onFieldChange,
-                modifier = contentModifier,
+                scope = scope,
             )
 
             else -> PersonaEditor(
@@ -239,7 +248,7 @@ fun PersonaContent(
                 onApplyRepair = onApplyRepair,
                 onApplyAllRepairs = onApplyAllRepairs,
                 tts = tts,
-                modifier = contentModifier,
+                scope = scope,
             )
         }
     }
@@ -249,26 +258,38 @@ fun PersonaContent(
 private fun SillyTavernCardEditor(
     state: PersonaUiState,
     onFieldChange: (String, String) -> Unit,
+    scope: CouiPageContentScope,
     modifier: Modifier = Modifier,
 ) {
-    LazyColumn(
+    CouiPageList(
+        scope = scope,
         modifier = modifier,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalPadding = AppDimens.screenPadding,
+        verticalArrangement = Arrangement.spacedBy(AppDimens.itemSpacing),
+        bottomExtra = 24.dp,
     ) {
         items(SILLYTAVERN_CARD_FIELDS, key = { it.key }) { field ->
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(field.label, style = COUITheme.textStyles.bodyXS)
-                TextField(
-                    value = state.fields[field.key].orEmpty(),
-                    onValueChange = { onFieldChange(field.key, it) },
-                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = field.label },
-                    label = "",
-                    backgroundMode = TextFieldMode.Rectangle,
-                    minLines = if (field.key == "description") 5 else 3,
-                    maxLines = 12,
-                    enabled = !state.isSaving,
-                )
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(AppDimens.cardPadding),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        field.label,
+                        style = COUITheme.textStyles.headlineXS,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    TextField(
+                        value = state.fields[field.key].orEmpty(),
+                        onValueChange = { onFieldChange(field.key, it) },
+                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = field.label },
+                        label = "",
+                        backgroundMode = TextFieldMode.Line,
+                        minLines = if (field.key == "description") 5 else 3,
+                        maxLines = 12,
+                        enabled = !state.isSaving,
+                    )
+                }
             }
         }
     }
@@ -285,12 +306,15 @@ private fun PersonaEditor(
     onApplyRepair: (PersonaRepairChangeDto) -> Unit,
     onApplyAllRepairs: () -> Unit,
     tts: PlatformTts,
+    scope: CouiPageContentScope,
     modifier: Modifier = Modifier,
 ) {
-    LazyColumn(
+    CouiPageList(
+        scope = scope,
         modifier = modifier,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalPadding = AppDimens.screenPadding,
+        verticalArrangement = Arrangement.spacedBy(AppDimens.itemSpacing),
+        bottomExtra = 24.dp,
     ) {
         item(key = "source") {
             SourceCard(state)
@@ -360,31 +384,16 @@ private fun PersonaEditor(
 @Composable
 private fun SourceCard(state: PersonaUiState) {
     val hasEditableProfile = state.editableProfilePath.isNotBlank()
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(
-            color = COUITheme.colorScheme.backgroundWithCard,
-        ),
-    ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-                text = if (hasEditableProfile) "当前使用校对稿" else "当前使用蒸馏稿",
-                style = COUITheme.textStyles.headlineXS,
-                fontWeight = FontWeight.SemiBold,
-                color = COUITheme.colorScheme.labelPrimary,
-            )
-            Spacer(modifier = Modifier.height(5.dp))
-            Text(
-                text = if (hasEditableProfile) {
-                    "这份资料已经保存过人工修改，仍可继续逐项复核。"
-                } else {
-                    "这是自动蒸馏生成的初稿。确认关键字段后，保存会生成可编辑校对稿。"
-                },
-                style = COUITheme.textStyles.bodyXS,
-                color = COUITheme.colorScheme.labelSecondary,
-            )
-        }
-    }
+    CouiNoticeBanner(
+        title = if (hasEditableProfile) "当前使用校对稿" else "当前使用蒸馏稿",
+        message = if (hasEditableProfile) {
+            "这份资料已经保存过人工修改，仍可继续逐项复核。"
+        } else {
+            "这是自动蒸馏生成的初稿。确认关键字段后，保存会生成可编辑校对稿。"
+        },
+        tone = if (hasEditableProfile) CouiNoticeTone.Success else CouiNoticeTone.Accent,
+        icon = if (hasEditableProfile) COUIIcons.Ok else COUIIcons.Info,
+    )
 }
 
 @Composable
@@ -697,7 +706,7 @@ private fun FieldGroupHeader(
             color = if (expanded) {
                 COUITheme.colorScheme.secondaryContainer
             } else {
-                COUITheme.colorScheme.backgroundWithCard
+                COUITheme.colorScheme.cardBackground
             },
         ),
     ) {
@@ -841,11 +850,8 @@ private fun ReviewNoteCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(
-            color = COUITheme.colorScheme.backgroundWithCard,
-        ),
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(AppDimens.cardPadding)) {
             Text(
                 text = "本次校对备注",
                 style = COUITheme.textStyles.headlineXS,
@@ -864,7 +870,7 @@ private fun ReviewNoteCard(
                 modifier = Modifier.fillMaxWidth(),
                 enabled = enabled,
                 label = "例如：根据第三章对白补充口吻与底线",
-                backgroundMode = TextFieldMode.Rectangle,
+                backgroundMode = TextFieldMode.Line,
                 minLines = 2,
                 maxLines = 5,
             )
@@ -879,49 +885,42 @@ private fun SaveBar(
     enabled: Boolean,
     onSave: () -> Unit,
 ) {
-    Button(
-        onClick = { if (!isSaving) onSave() },
-        enabled = enabled,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        colors = ButtonDefaults.buttonColorsPrimary(),
-    ) {
-        if (isSaving) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(18.dp),
-                strokeWidth = 2.dp,
-                colors = ProgressIndicatorDefaults.loadingViewColors(
-                    foregroundColor = COUITheme.colorScheme.onPrimary,
-                ),
-            )
-        } else {
-            Icon(
-                COUIIcons.Ok,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
+    CouiBottomBar {
+        Button(
+            onClick = { if (!isSaving) onSave() },
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColorsPrimary(),
+        ) {
+            if (isSaving) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    colors = ProgressIndicatorDefaults.loadingViewColors(
+                        foregroundColor = COUITheme.colorScheme.onPrimary,
+                    ),
+                )
+            } else {
+                Icon(
+                    COUIIcons.Ok,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Text(
+                text = if (isSaving) "正在保存…" else label,
+                modifier = Modifier.padding(start = 8.dp),
             )
         }
-        Text(
-            text = if (isSaving) "正在保存…" else label,
-            modifier = Modifier.padding(start = 8.dp),
-        )
     }
 }
 
 @Composable
 private fun PersonaLoading(modifier: Modifier = Modifier) {
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator()
-            Text(
-                text = "正在载入人物资料…",
-                modifier = Modifier.padding(top = 14.dp),
-                style = COUITheme.textStyles.bodyL,
-                color = COUITheme.colorScheme.labelSecondary,
-            )
-        }
-    }
+    CouiLoadingView(
+        message = "正在载入人物资料…",
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -930,42 +929,18 @@ private fun PersonaLoadError(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(24.dp),
-            colors = CardDefaults.defaultColors(
-                color = COUITheme.colorScheme.containerRed,
-            ),
-        ) {
-            Column(modifier = Modifier.padding(20.dp)) {
-                Text(
-                    text = "人物资料没有载入",
-                    style = COUITheme.textStyles.headlineXS,
-                    fontWeight = FontWeight.SemiBold,
-                    color = COUITheme.colorScheme.error,
-                )
-                Text(
-                    text = message,
-                    modifier = Modifier.padding(top = 8.dp),
-                    style = COUITheme.textStyles.bodyM,
-                    color = COUITheme.colorScheme.labelPrimary,
-                )
-                Button(
-                    onClick = onRetry,
-                    modifier = Modifier.padding(top = 16.dp),
-                    colors = ButtonDefaults.buttonColors(),
-                ) {
-                    Icon(
-                        COUIIcons.Refresh,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text("重新载入", modifier = Modifier.padding(start = 7.dp))
-                }
-            }
-        }
+    Box(
+        modifier = modifier.padding(AppDimens.screenPadding),
+        contentAlignment = Alignment.Center,
+    ) {
+        CouiNoticeBanner(
+            title = "人物资料没有载入",
+            message = message,
+            tone = CouiNoticeTone.Error,
+            icon = COUIIcons.Report,
+            actionText = "重新载入",
+            onAction = onRetry,
+        )
     }
 }
 

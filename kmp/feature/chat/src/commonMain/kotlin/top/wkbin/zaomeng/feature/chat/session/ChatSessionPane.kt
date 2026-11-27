@@ -51,6 +51,10 @@ import io.github.suqi8.coui.kmp.basic.EmptyStateSizeType
 import io.github.suqi8.coui.kmp.basic.HorizontalDivider
 import io.github.suqi8.coui.kmp.basic.Surface
 import io.github.suqi8.coui.kmp.basic.Text
+import io.github.suqi8.coui.kmp.basic.VerticalDivider
+import io.github.suqi8.coui.kmp.squircle.SquircleShape
+import io.github.suqi8.coui.kmp.theme.COUIRoundCorner
+import top.wkbin.zaomeng.ui.theme.AppDimens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -117,74 +121,86 @@ internal fun ChatSessionPane(
     val sorted = remember(sessions) {
         sessions.sortedByDescending { it.updatedAt }
     }
-    Surface(
-        modifier = modifier.width(280.dp).fillMaxHeight(),
-        color = COUITheme.colorScheme.backgroundWithCard,
-    ) {
-        Column(Modifier.fillMaxSize()) {
-            Text(
-                text = "本卷会话",
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                style = COUITheme.textStyles.buttonM,
-                fontWeight = FontWeight.SemiBold,
-            )
-            HorizontalDivider()
-            if (sorted.isEmpty()) {
-                EmptyState(
-                    title = "暂无会话",
-                    sizeType = EmptyStateSizeType.Small,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+    Row(modifier = modifier.width(280.dp).fillMaxHeight()) {
+        Surface(
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+            color = COUITheme.colorScheme.backgroundWithCard,
+        ) {
+            Column(Modifier.fillMaxSize()) {
+                Text(
+                    text = "本卷会话",
+                    modifier = Modifier.padding(horizontal = AppDimens.screenPadding, vertical = 14.dp),
+                    style = COUITheme.textStyles.buttonM,
+                    fontWeight = FontWeight.SemiBold,
                 )
-            } else {
-                LazyColumn(Modifier.fillMaxSize()) {
-                    items(sorted, key = DialogueSessionDto::sessionId) { session ->
-                        val selected = session.sessionId == activeSessionId
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(enabled = !selected) { onSelect(session.sessionId) }
-                                .background(
-                                    if (selected) {
-                                        COUITheme.colorScheme.containerThemeHalftone
-                                    } else {
-                                        COUITheme.colorScheme.backgroundWithCard
-                                    },
-                                )
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = session.title.ifBlank {
-                                        session.lastEntryPreview.trim().ifBlank { "未命名会话" }
-                                    },
-                                    style = COUITheme.textStyles.bodyM,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = "${chatSessionModeLabel(session.mode)} · ${session.updatedAt.toLocalDateTimeDisplay()}",
-                                    style = COUITheme.textStyles.description,
-                                    color = COUITheme.colorScheme.labelSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Text(
-                                text = if (session.status == "ready") "可继续" else "待处理",
-                                style = COUITheme.textStyles.description,
-                                color = if (session.status == "ready") {
-                                    COUITheme.colorScheme.primary
+                HorizontalDivider()
+                if (sorted.isEmpty()) {
+                    EmptyState(
+                        title = "暂无会话",
+                        sizeType = EmptyStateSizeType.Small,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        items(sorted, key = DialogueSessionDto::sessionId) { session ->
+                            val selected = session.sessionId == activeSessionId
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(SquircleShape(COUIRoundCorner.Normal.M, COUIRoundCorner.Normal.Weight))
+                                    .clickable(enabled = !selected) { onSelect(session.sessionId) },
+                                color = if (selected) {
+                                    COUITheme.colorScheme.containerThemeHalftone
                                 } else {
-                                    COUITheme.colorScheme.primaryText
+                                    Color.Transparent
                                 },
-                            )
+                                shape = SquircleShape(COUIRoundCorner.Normal.M, COUIRoundCorner.Normal.Weight),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = session.title.ifBlank {
+                                                session.lastEntryPreview.trim().ifBlank { "未命名会话" }
+                                            },
+                                            style = COUITheme.textStyles.bodyM,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = COUITheme.colorScheme.labelPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "${chatSessionModeLabel(session.mode)} · ${session.updatedAt.toLocalDateTimeDisplay()}",
+                                            style = COUITheme.textStyles.description,
+                                            color = COUITheme.colorScheme.labelSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Text(
+                                        text = if (session.status == "ready") "可继续" else "待处理",
+                                        style = COUITheme.textStyles.description,
+                                        color = if (session.status == "ready") {
+                                            COUITheme.colorScheme.primaryText
+                                        } else {
+                                            COUITheme.colorScheme.labelSecondary
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+        VerticalDivider()
     }
 }
 internal fun chatSessionModeLabel(mode: String): String = when (mode) {

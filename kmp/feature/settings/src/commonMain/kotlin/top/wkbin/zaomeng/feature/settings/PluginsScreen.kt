@@ -1,18 +1,19 @@
 package top.wkbin.zaomeng.feature.settings
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -24,23 +25,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.suqi8.coui.kmp.basic.Button
 import io.github.suqi8.coui.kmp.basic.Card
 import io.github.suqi8.coui.kmp.basic.CardDefaults
 import io.github.suqi8.coui.kmp.basic.Chip
 import io.github.suqi8.coui.kmp.basic.CircularProgressIndicator
+import io.github.suqi8.coui.kmp.basic.EmptyState
+import io.github.suqi8.coui.kmp.basic.EmptyStateSizeType
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.IconButton
 import io.github.suqi8.coui.kmp.basic.Switch
+import io.github.suqi8.coui.kmp.basic.TagView
+import io.github.suqi8.coui.kmp.basic.TagViewDefaults
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.TextButton
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.Add
+import io.github.suqi8.coui.kmp.icon.extended.Info
 import io.github.suqi8.coui.kmp.icon.extended.Refresh
+import io.github.suqi8.coui.kmp.icon.extended.Remove
+import io.github.suqi8.coui.kmp.icon.extended.Report
 import io.github.suqi8.coui.kmp.icon.extended.Tasks
 import io.github.suqi8.coui.kmp.icon.extended.Update
 import io.github.suqi8.coui.kmp.preference.SwitchPreference
@@ -57,9 +65,12 @@ import org.koin.compose.viewmodel.koinViewModel
 import top.wkbin.zaomeng.data.api.PluginDto
 import top.wkbin.zaomeng.platform.rememberZipFilePicker
 import top.wkbin.zaomeng.ui.coui.CouiAlertDialog
+import top.wkbin.zaomeng.ui.coui.CouiLoadingView
+import top.wkbin.zaomeng.ui.coui.CouiNoticeBanner
+import top.wkbin.zaomeng.ui.coui.CouiNoticeTone
+import top.wkbin.zaomeng.ui.coui.CouiPageGrid
 import top.wkbin.zaomeng.ui.coui.CouiPageScaffold
 import top.wkbin.zaomeng.ui.coui.CouiTopBarStyle
-import top.wkbin.zaomeng.ui.coui.couiPageScroll
 import top.wkbin.zaomeng.ui.coui.isWideWindow
 import top.wkbin.zaomeng.ui.theme.AppDimens
 
@@ -96,7 +107,7 @@ fun PluginsScreen(
                 enabled = !state.packageBusy && state.busyPluginId.isBlank(),
             ) {
                 if (state.packageBusy) {
-                    CircularProgressIndicator(modifier = Modifier.padding(10.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), size = 20.dp, strokeWidth = 2.dp)
                 } else {
                     Icon(COUIIcons.Update, contentDescription = "安装第三方插件包")
                 }
@@ -106,64 +117,77 @@ fun PluginsScreen(
                 enabled = !state.refreshing && state.busyPluginId.isBlank(),
             ) {
                 if (state.refreshing) {
-                    CircularProgressIndicator(modifier = Modifier.padding(10.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), size = 20.dp, strokeWidth = 2.dp)
                 } else {
                     Icon(COUIIcons.Refresh, contentDescription = "刷新插件")
                 }
             }
         },
-    ) { scope ->
-        Box(Modifier.fillMaxSize()) {
-            when {
-                state.loading -> Box(
-                    modifier = Modifier.fillMaxSize().padding(scope.contentPadding),
-                    contentAlignment = Alignment.Center,
-                ) { CircularProgressIndicator() }
+    ) { pageScope ->
+        when {
+            state.loading -> CouiLoadingView(
+                message = "正在载入插件…",
+                modifier = Modifier.padding(pageScope.contentPadding),
+            )
 
-                else -> LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 380.dp),
-                    modifier = Modifier.couiPageScroll(scope),
-                    contentPadding = PaddingValues(
-                        start = scope.contentPadding.calculateLeftPadding(androidx.compose.ui.unit.LayoutDirection.Ltr) + AppDimens.screenPadding,
-                        top = scope.contentPadding.calculateTopPadding() + AppDimens.screenPadding,
-                        end = scope.contentPadding.calculateRightPadding(androidx.compose.ui.unit.LayoutDirection.Ltr) + AppDimens.screenPadding,
-                        bottom = scope.contentPadding.calculateBottomPadding() + AppDimens.screenPadding,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(AppDimens.itemSpacing),
-                    horizontalArrangement = Arrangement.spacedBy(AppDimens.itemSpacing),
-                ) {
+            else -> CouiPageGrid(
+                scope = pageScope,
+                columns = GridCells.Adaptive(minSize = 360.dp),
+            ) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    CouiNoticeBanner(
+                        title = "扩展造梦能力",
+                        message = "官方插件和 Plugin API 2 声明式插件都由 Kotlin 宿主安全执行。你也可以在插件工坊里只写自然语言提示词，制作并导出自己的插件。",
+                        tone = CouiNoticeTone.Accent,
+                        icon = COUIIcons.Tasks,
+                        actionText = "制作插件",
+                        onAction = onOpenBuilder,
+                    )
+                }
+                if (state.error.isNotBlank()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        PluginIntroductionCard(onOpenBuilder)
+                        CouiNoticeBanner(
+                            message = state.error,
+                            tone = CouiNoticeTone.Error,
+                            icon = COUIIcons.Report,
+                        )
                     }
-                    if (state.error.isNotBlank()) {
-                        item(span = { GridItemSpan(maxLineSpan) }) { StatusCard(state.error, error = true) }
+                }
+                if (state.message.isNotBlank()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        CouiNoticeBanner(
+                            message = state.message,
+                            tone = CouiNoticeTone.Info,
+                            icon = COUIIcons.Info,
+                        )
                     }
-                    if (state.message.isNotBlank()) {
-                        item(span = { GridItemSpan(maxLineSpan) }) { StatusCard(state.message, error = false) }
+                }
+                if (state.plugins.isEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        EmptyState(
+                            title = "当前没有发现插件",
+                            subtitle = "可以从 ZIP 安装，或打开插件工坊制作一个。",
+                            actionText = "打开插件工坊",
+                            onActionClick = onOpenBuilder,
+                            sizeType = EmptyStateSizeType.Small,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
+                        )
                     }
-                    if (state.plugins.isEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
-                            Text(
-                                "当前没有发现插件。可以从 ZIP 安装，或打开插件工坊制作一个。",
-                                style = COUITheme.textStyles.bodyM,
-                                color = COUITheme.colorScheme.labelSecondary,
-                            )
-                        }
-                    } else {
-                        gridItems(state.plugins, key = PluginDto::id) { plugin ->
-                            PluginCard(
-                                plugin = plugin,
-                                busy = state.busyPluginId == plugin.id,
-                                interactionsEnabled = state.busyPluginId.isBlank() && !state.refreshing,
-                                onEnabledChange = { enabled -> viewModel.setEnabled(plugin, enabled) },
-                                onUninstall = { uninstallTarget = plugin },
-                                onDetails = { viewModel.openDetails(plugin) },
-                                onConfig = { viewModel.openConfig(plugin) },
-                            )
-                        }
+                } else {
+                    gridItems(state.plugins, key = PluginDto::id) { plugin ->
+                        PluginCard(
+                            plugin = plugin,
+                            busy = state.busyPluginId == plugin.id,
+                            interactionsEnabled = state.busyPluginId.isBlank() && !state.refreshing,
+                            onEnabledChange = { enabled -> viewModel.setEnabled(plugin, enabled) },
+                            onUninstall = { uninstallTarget = plugin },
+                            onDetails = { viewModel.openDetails(plugin) },
+                            onConfig = { viewModel.openConfig(plugin) },
+                        )
                     }
                 }
             }
+        }
 
         if (sourceChooserOpen) {
             CouiAlertDialog(
@@ -236,34 +260,6 @@ fun PluginsScreen(
                 onSave = viewModel::saveConfig,
             )
         }
-        }
-    }
-}
-
-@Composable
-private fun PluginIntroductionCard(onOpenBuilder: () -> Unit) {
-    Card(colors = CardDefaults.defaultColors(color = COUITheme.colorScheme.secondaryContainer)) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(AppDimens.cardPadding),
-            horizontalArrangement = Arrangement.spacedBy(AppDimens.itemSpacing),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Icon(COUIIcons.Tasks, contentDescription = null)
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    "扩展造梦能力",
-                    style = COUITheme.textStyles.headlineXS,
-                    fontWeight = FontWeight.SemiBold,
-                    color = COUITheme.colorScheme.labelPrimary,
-                )
-                Text(
-                    "官方插件和 Plugin API 2 声明式插件都由 Kotlin 宿主安全执行。你也可以在插件工坊里只写自然语言提示词，制作并导出自己的插件。",
-                    style = COUITheme.textStyles.bodyS,
-                    color = COUITheme.colorScheme.labelSecondary,
-                )
-                Button(onClick = onOpenBuilder) { Text("制作插件") }
-            }
-        }
     }
 }
 
@@ -277,33 +273,49 @@ private fun PluginCard(
     onDetails: () -> Unit,
     onConfig: () -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        insideMargin = PaddingValues(AppDimens.cardPadding),
+        colors = CardDefaults.defaultColors(color = COUITheme.colorScheme.cardBackground),
+    ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(AppDimens.cardPadding),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             plugin.name,
+                            modifier = Modifier.weight(1f, fill = false),
                             style = COUITheme.textStyles.headlineXS,
                             fontWeight = FontWeight.SemiBold,
                             color = COUITheme.colorScheme.labelPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            if (plugin.source == "official") {
-                                "官方 · 可执行"
-                            } else if (plugin.executable) {
-                                "第三方 · 声明式"
-                            } else {
-                                "第三方 · 仅保存"
+                        val isOfficial = plugin.source == "official"
+                        TagView(
+                            text = when {
+                                isOfficial -> "官方"
+                                plugin.executable -> "第三方"
+                                else -> "仅保存"
                             },
-                            style = COUITheme.textStyles.bodyXS,
-                            color = if (plugin.source == "official") COUITheme.colorScheme.primary else COUITheme.colorScheme.secondary,
+                            colors = TagViewDefaults.tagViewColors(
+                                containerColor = when {
+                                    isOfficial -> COUITheme.colorScheme.containerThemeHalftone
+                                    plugin.executable -> COUITheme.colorScheme.containerBlue
+                                    else -> COUITheme.colorScheme.containerViolet
+                                },
+                                contentColor = when {
+                                    isOfficial -> COUITheme.colorScheme.primaryText
+                                    plugin.executable -> COUITheme.colorScheme.blue
+                                    else -> COUITheme.colorScheme.violet
+                                },
+                            ),
                         )
                     }
                     Text(
@@ -312,6 +324,7 @@ private fun PluginCard(
                         color = COUITheme.colorScheme.labelSecondary,
                     )
                 }
+                Spacer(Modifier.width(8.dp))
                 Switch(
                     checked = plugin.enabled,
                     onCheckedChange = onEnabledChange,
@@ -323,7 +336,7 @@ private fun PluginCard(
                 Text(
                     plugin.capabilityNotice.ifBlank { "该插件当前只能保存，不能执行。" },
                     style = COUITheme.textStyles.bodyS,
-                    color = COUITheme.colorScheme.secondary,
+                    color = COUITheme.colorScheme.violet,
                 )
             }
             if (plugin.description.isNotBlank()) {
@@ -351,11 +364,10 @@ private fun PluginCard(
                 }
             }
             if (plugin.permissions.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("权限", style = COUITheme.textStyles.bodyS)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        plugin.permissions.joinToString(" · ") { it.permissionLabel() },
-                        style = COUITheme.textStyles.bodyS,
+                        "权限：${plugin.permissions.joinToString(" · ") { it.permissionLabel() }}",
+                        style = COUITheme.textStyles.bodyXS,
                         color = COUITheme.colorScheme.labelSecondary,
                     )
                 }
@@ -367,24 +379,30 @@ private fun PluginCard(
                     color = COUITheme.colorScheme.error,
                 )
             }
-            Row(modifier = Modifier.align(Alignment.End)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
                 TextButton(
                     text = "日志与详情",
                     onClick = onDetails,
                     enabled = interactionsEnabled && !busy,
+                    minWidth = 0.dp,
                 )
                 if (plugin.settings.isNotEmpty() && plugin.executable) {
                     TextButton(
                         text = "配置",
                         onClick = onConfig,
                         enabled = interactionsEnabled && !busy,
+                        minWidth = 0.dp,
                     )
                 }
                 if (plugin.source == "third-party") {
                     TextButton(
-                        text = "卸载插件",
+                        text = "卸载",
                         onClick = onUninstall,
                         enabled = interactionsEnabled && !busy,
+                        minWidth = 0.dp,
                     )
                 }
             }
@@ -425,24 +443,28 @@ private fun PluginConfigDialog(
                             val minimum = setting.min ?: 0
                             val maximum = setting.max ?: 100
                             val current = value.jsonPrimitive.intOrNull ?: minimum
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(setting.title, style = COUITheme.textStyles.bodyM)
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    TextButton(
-                                        text = "－",
-                                        onClick = { onValueChange(setting.key, JsonPrimitive((current - 1).coerceAtLeast(minimum))) },
-                                        enabled = !saving && current > minimum,
-                                    )
-                                    Text(
-                                        current.toString(),
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        style = COUITheme.textStyles.bodyM,
-                                    )
-                                    TextButton(
-                                        text = "＋",
-                                        onClick = { onValueChange(setting.key, JsonPrimitive((current + 1).coerceAtMost(maximum))) },
-                                        enabled = !saving && current < maximum,
-                                    )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(setting.title, modifier = Modifier.weight(1f), style = COUITheme.textStyles.bodyM)
+                                IconButton(
+                                    onClick = { onValueChange(setting.key, JsonPrimitive((current - 1).coerceAtLeast(minimum))) },
+                                    enabled = !saving && current > minimum,
+                                ) {
+                                    Icon(COUIIcons.Remove, contentDescription = "减少")
+                                }
+                                Text(
+                                    current.toString(),
+                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                    style = COUITheme.textStyles.bodyM,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                IconButton(
+                                    onClick = { onValueChange(setting.key, JsonPrimitive((current + 1).coerceAtMost(maximum))) },
+                                    enabled = !saving && current < maximum,
+                                ) {
+                                    Icon(COUIIcons.Add, contentDescription = "增加")
                                 }
                             }
                         }
@@ -590,22 +612,6 @@ private fun PluginPermissionDialog(
             }
         },
     )
-}
-
-@Composable
-private fun StatusCard(message: String, error: Boolean) {
-    Card(
-        colors = CardDefaults.defaultColors(
-            color = if (error) COUITheme.colorScheme.containerRed else COUITheme.colorScheme.containerThemeHalftone,
-        ),
-    ) {
-        Text(
-            message,
-            modifier = Modifier.fillMaxWidth().padding(14.dp),
-            color = COUITheme.colorScheme.labelPrimary,
-            style = COUITheme.textStyles.bodyM,
-        )
-    }
 }
 
 private fun String.permissionLabel(): String = when (this) {

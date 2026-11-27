@@ -239,7 +239,7 @@ internal fun ChatComposer(
                         onClick = { mentionsOpen = !mentionsOpen },
                         enabled = inputEnabled,
                         modifier = Modifier.size(36.dp),
-                        cornerRadius = 10.dp,
+                        cornerRadius = 18.dp,
                         minWidth = 36.dp,
                         minHeight = 36.dp,
                         insideMargin = PaddingValues(0.dp),
@@ -252,7 +252,7 @@ internal fun ChatComposer(
                         onClick = { messageKindMenuOpen = true },
                         enabled = inputEnabled,
                         modifier = Modifier.height(36.dp),
-                        cornerRadius = 10.dp,
+                        cornerRadius = 18.dp,
                         minWidth = ButtonDefaults.MinWidthSmall,
                         minHeight = 36.dp,
                         insideMargin = PaddingValues(horizontal = 12.dp),
@@ -395,10 +395,10 @@ internal fun ChatComposer(
                         // 连续旁观期间也要能打开工具菜单（暂停入口在里面）
                         enabled = inputEnabled || state.continuousObserveEnabled,
                         modifier = Modifier.height(36.dp),
-                        cornerRadius = 10.dp,
+                        cornerRadius = 18.dp,
                         minWidth = ButtonDefaults.MinWidthSmall,
                         minHeight = 36.dp,
-                        insideMargin = PaddingValues(horizontal = 10.dp),
+                        insideMargin = PaddingValues(horizontal = 12.dp),
                     ) {
                         Icon(
                             COUIIcons.More,

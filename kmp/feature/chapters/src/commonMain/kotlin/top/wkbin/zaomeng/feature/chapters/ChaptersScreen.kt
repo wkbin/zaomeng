@@ -4,9 +4,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -29,7 +32,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.suqi8.coui.kmp.basic.Button
 import io.github.suqi8.coui.kmp.basic.ButtonDefaults
 import io.github.suqi8.coui.kmp.basic.Card
-import io.github.suqi8.coui.kmp.basic.CardDefaults
 import io.github.suqi8.coui.kmp.basic.CircularProgressIndicator
 import io.github.suqi8.coui.kmp.basic.EmptyState
 import io.github.suqi8.coui.kmp.basic.EmptyStateSizeType
@@ -41,8 +43,13 @@ import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.TextButton
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.Add
+import io.github.suqi8.coui.kmp.icon.extended.Delete
 import io.github.suqi8.coui.kmp.icon.extended.Download
+import io.github.suqi8.coui.kmp.icon.extended.ExpandLess
+import io.github.suqi8.coui.kmp.icon.extended.ExpandMore
+import io.github.suqi8.coui.kmp.icon.extended.Info
 import io.github.suqi8.coui.kmp.icon.extended.Messages
+import io.github.suqi8.coui.kmp.icon.extended.Report
 import io.github.suqi8.coui.kmp.icon.extended.Search
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import kotlinx.coroutines.launch
@@ -50,11 +57,15 @@ import top.wkbin.zaomeng.data.api.ChapterDto
 import top.wkbin.zaomeng.platform.rememberFileExporter
 import top.wkbin.zaomeng.platform.rememberNotificationPermissionRequester
 import top.wkbin.zaomeng.ui.coui.CouiAlertDialog
+import top.wkbin.zaomeng.ui.coui.CouiLoadingView
+import top.wkbin.zaomeng.ui.coui.CouiNoticeBanner
+import top.wkbin.zaomeng.ui.coui.CouiNoticeTone
+import top.wkbin.zaomeng.ui.coui.CouiPageList
 import top.wkbin.zaomeng.ui.coui.CouiPageScaffold
 import top.wkbin.zaomeng.ui.coui.CouiTextField
 import top.wkbin.zaomeng.ui.coui.CouiTopBarStyle
-import top.wkbin.zaomeng.ui.coui.couiPageScroll
 import top.wkbin.zaomeng.ui.coui.isWideWindow
+import top.wkbin.zaomeng.ui.theme.AppDimens
 
 @Composable
 fun ChaptersScreen(
@@ -132,15 +143,15 @@ fun ChaptersScreen(
             }
         },
     ) { scope ->
-        LazyColumn(
-            modifier = Modifier.couiPageScroll(scope).padding(horizontal = 16.dp),
-            contentPadding = scope.contentPadding,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        CouiPageList(
+            scope = scope,
+            horizontalPadding = AppDimens.screenPadding,
+            verticalArrangement = Arrangement.spacedBy(AppDimens.itemSpacing),
         ) {
             item {
                 Card {
                     Column(
-                        modifier = Modifier.padding(14.dp),
+                        modifier = Modifier.padding(AppDimens.cardPadding),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
@@ -254,34 +265,18 @@ fun ChaptersScreen(
                 }
             }
             if (state.error.isNotBlank()) item {
-                Card(
-                    colors = CardDefaults.defaultColors(
-                        color = COUITheme.colorScheme.error,
-                        contentColor = COUITheme.colorScheme.onError,
-                    ),
-                ) {
-                    Text(
-                        state.error,
-                        modifier = Modifier.padding(14.dp),
-                        color = COUITheme.colorScheme.onError,
-                        style = COUITheme.textStyles.bodyM,
-                    )
-                }
+                CouiNoticeBanner(
+                    message = state.error,
+                    tone = CouiNoticeTone.Error,
+                    icon = COUIIcons.Report,
+                )
             }
             if (state.message.isNotBlank()) item {
-                Card(
-                    colors = CardDefaults.defaultColors(
-                        color = COUITheme.colorScheme.secondaryContainer,
-                        contentColor = COUITheme.colorScheme.labelPrimary,
-                    ),
-                ) {
-                    Text(
-                        state.message,
-                        modifier = Modifier.padding(14.dp),
-                        color = COUITheme.colorScheme.labelPrimary,
-                        style = COUITheme.textStyles.bodyM,
-                    )
-                }
+                CouiNoticeBanner(
+                    message = state.message,
+                    tone = CouiNoticeTone.Info,
+                    icon = COUIIcons.Info,
+                )
             }
             if (state.searchResults.isNotEmpty()) {
                 item {
@@ -294,7 +289,7 @@ fun ChaptersScreen(
                 }
                 items(state.searchResults, key = { "${it.kind}:${it.chapterId}:${it.sessionId}:${it.character}" }) { result ->
                     Card {
-                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(Modifier.padding(AppDimens.cardPadding), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
                                 searchResultKindLabel(result.kind),
                                 style = COUITheme.textStyles.bodyXS,
@@ -334,18 +329,21 @@ fun ChaptersScreen(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
                 )
             }
-            if (state.loading) item { CircularProgressIndicator() }
+            if (state.loading) item {
+                CouiLoadingView(
+                    message = "正在加载章节…",
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                )
+            }
             if (!state.loading && state.chapters.isEmpty()) item {
-                Card {
-                    EmptyState(
-                        title = "还没有章节",
-                        subtitle = "新建一个空白章节，或把现有聊天会话转为小说草稿。",
-                        actionText = "新建章节",
-                        onActionClick = { showCreate = true },
-                        sizeType = EmptyStateSizeType.Small,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                    )
-                }
+                EmptyState(
+                    title = "还没有章节",
+                    subtitle = "新建一个空白章节，或把现有聊天会话转为小说草稿。",
+                    actionText = "新建章节",
+                    onActionClick = { showCreate = true },
+                    sizeType = EmptyStateSizeType.Small,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                )
             }
             items(state.chapters, key = ChapterDto::chapterId) { chapter ->
                 ChapterCard(
@@ -420,62 +418,73 @@ private fun ChapterCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    Card { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            "第 ${chapter.order} 章 · ${chapter.title}",
-            style = COUITheme.textStyles.headlineXS,
-            fontWeight = FontWeight.SemiBold,
-        )
-        if (chapter.goal.isNotBlank()) {
-            Text("目标：${chapter.goal}", style = COUITheme.textStyles.bodyXS)
-        }
-        if (chapter.participants.isNotEmpty()) {
-            Text(chapter.participants.joinToString("、"), style = COUITheme.textStyles.bodyXS)
-        }
-        Text(chapter.content.ifBlank { "空白草稿" }, maxLines = 5, overflow = TextOverflow.Ellipsis)
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(AppDimens.cardPadding),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Button(
-                onClick = onContinue,
-                enabled = !opening,
-                colors = ButtonDefaults.buttonColorsPrimary(),
-                minWidth = 0.dp,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(if (opening) "正在入场…" else "继续写作", style = COUITheme.textStyles.buttonM)
-            }
-            if (chapter.lastSessionId.isNotBlank()) {
-                Button(onClick = onSync, enabled = !syncing, minWidth = 0.dp) {
-                    Text(if (syncing) "正在收录…" else "收录会话", style = COUITheme.textStyles.buttonM)
+                Text(
+                    "第 ${chapter.order} 章 · ${chapter.title}",
+                    modifier = Modifier.weight(1f),
+                    style = COUITheme.textStyles.headlineXS,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                IconButton(onClick = onMoveUp, enabled = canMoveUp) {
+                    Icon(COUIIcons.ExpandLess, contentDescription = "上移")
+                }
+                IconButton(onClick = onMoveDown, enabled = canMoveDown) {
+                    Icon(COUIIcons.ExpandMore, contentDescription = "下移")
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        COUIIcons.Delete,
+                        contentDescription = "删除",
+                        tint = COUITheme.colorScheme.error,
+                    )
                 }
             }
-            TextButton(
-                text = "上移",
-                onClick = onMoveUp,
-                enabled = canMoveUp,
-                minWidth = 0.dp,
-                textStyle = COUITheme.textStyles.bodyM,
-            )
-            TextButton(
-                text = "下移",
-                onClick = onMoveDown,
-                enabled = canMoveDown,
-                minWidth = 0.dp,
-                textStyle = COUITheme.textStyles.bodyM,
-            )
-            Button(onClick = onEdit, minWidth = 0.dp) {
-                Text("编辑", style = COUITheme.textStyles.buttonM)
+            if (chapter.goal.isNotBlank()) {
+                Text(
+                    "目标：${chapter.goal}",
+                    style = COUITheme.textStyles.bodyXS,
+                    color = COUITheme.colorScheme.labelSecondary,
+                )
             }
-            TextButton(
-                text = "删除",
-                onClick = onDelete,
-                minWidth = 0.dp,
-                textStyle = COUITheme.textStyles.bodyM,
-                colors = ButtonDefaults.textButtonColors(textColor = COUITheme.colorScheme.error),
-            )
+            if (chapter.participants.isNotEmpty()) {
+                Text(
+                    chapter.participants.joinToString("、"),
+                    style = COUITheme.textStyles.bodyXS,
+                    color = COUITheme.colorScheme.labelSecondary,
+                )
+            }
+            Text(chapter.content.ifBlank { "空白草稿" }, maxLines = 5, overflow = TextOverflow.Ellipsis)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = onContinue,
+                    enabled = !opening,
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    minWidth = 0.dp,
+                ) {
+                    Text(if (opening) "正在入场…" else "继续写作", style = COUITheme.textStyles.buttonM)
+                }
+                if (chapter.lastSessionId.isNotBlank()) {
+                    Button(onClick = onSync, enabled = !syncing, minWidth = 0.dp) {
+                        Text(if (syncing) "正在收录…" else "收录会话", style = COUITheme.textStyles.buttonM)
+                    }
+                }
+                Button(onClick = onEdit, minWidth = 0.dp) {
+                    Text("编辑", style = COUITheme.textStyles.buttonM)
+                }
+            }
         }
-    } }
+    }
 }
 
 @Composable

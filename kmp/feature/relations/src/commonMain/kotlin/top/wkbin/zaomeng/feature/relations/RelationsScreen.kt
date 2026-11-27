@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,8 +14,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,19 +41,23 @@ import io.github.suqi8.coui.kmp.basic.Surface
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.TextButton
 import io.github.suqi8.coui.kmp.icon.COUIIcons
+import io.github.suqi8.coui.kmp.icon.extended.Info
 import io.github.suqi8.coui.kmp.icon.extended.Ok
 import io.github.suqi8.coui.kmp.icon.extended.Refresh
-import io.github.suqi8.coui.kmp.squircle.SquircleShape
-import io.github.suqi8.coui.kmp.theme.COUIRoundCorner
+import io.github.suqi8.coui.kmp.icon.extended.Report
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import kotlin.math.cos
 import kotlin.math.sin
 import top.wkbin.zaomeng.data.api.RelationItemDto
+import top.wkbin.zaomeng.ui.coui.CouiLoadingView
+import top.wkbin.zaomeng.ui.coui.CouiNoticeBanner
+import top.wkbin.zaomeng.ui.coui.CouiNoticeTone
+import top.wkbin.zaomeng.ui.coui.CouiPageList
 import top.wkbin.zaomeng.ui.coui.CouiPageScaffold
 import top.wkbin.zaomeng.ui.coui.CouiTextField
 import top.wkbin.zaomeng.ui.coui.CouiTopBarStyle
-import top.wkbin.zaomeng.ui.coui.couiPageScroll
 import top.wkbin.zaomeng.ui.coui.isWideWindow
+import top.wkbin.zaomeng.ui.theme.AppDimens
 
 @Composable
 fun RelationsScreen(
@@ -85,10 +88,10 @@ fun RelationsScreen(
                 onRetry = viewModel::load,
                 modifier = Modifier.padding(scope.contentPadding),
             )
-            else -> LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(scope.contentPadding).couiPageScroll(scope),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+            else -> CouiPageList(
+                scope = scope,
+                horizontalPadding = AppDimens.screenPadding,
+                verticalArrangement = Arrangement.spacedBy(AppDimens.itemSpacing),
             ) {
                 item {
                     val details = requireNotNull(state.details)
@@ -173,11 +176,14 @@ private fun RelationGraphSection(
                     )
                 } else {
                     RelationGraph(items)
-                    Text(
-                        "绿色代表高信任，红色代表高敌意，紫色代表高情感。",
-                        style = COUITheme.textStyles.bodyXS,
-                        color = COUITheme.colorScheme.labelSecondary,
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RelationLegendDot(COUITheme.colorScheme.primary, "高信任")
+                        RelationLegendDot(COUITheme.colorScheme.error, "高敌意")
+                        RelationLegendDot(COUITheme.colorScheme.violet, "高情感")
+                    }
                 }
             }
         }
@@ -354,21 +360,42 @@ private fun RelationField(label: String, value: String, enabled: Boolean, onChan
 }
 
 @Composable
-private fun Notice(text: String, isError: Boolean, onDismiss: () -> Unit) {
-    Surface(
-        color = if (isError) COUITheme.colorScheme.errorTextBg else COUITheme.colorScheme.containerThemeHalftone,
-        shape = SquircleShape(COUIRoundCorner.Normal.M, COUIRoundCorner.Normal.Weight),
+private fun RelationLegendDot(color: Color, label: String) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(text, modifier = Modifier.weight(1f))
-            TextButton(text = "知道了", onClick = onDismiss)
-        }
+        Surface(
+            modifier = Modifier.size(8.dp),
+            shape = CircleShape,
+            color = color,
+            content = {},
+        )
+        Text(
+            label,
+            style = COUITheme.textStyles.bodyXS,
+            color = COUITheme.colorScheme.labelSecondary,
+        )
     }
 }
 
 @Composable
+private fun Notice(text: String, isError: Boolean, onDismiss: () -> Unit) {
+    CouiNoticeBanner(
+        message = text,
+        tone = if (isError) CouiNoticeTone.Error else CouiNoticeTone.Accent,
+        icon = if (isError) COUIIcons.Report else COUIIcons.Info,
+        dismissText = "知道了",
+        onDismiss = onDismiss,
+    )
+}
+
+@Composable
 private fun LoadingRelations(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+    CouiLoadingView(
+        message = "正在载入人物关系…",
+        modifier = modifier.fillMaxSize(),
+    )
 }
 
 @Composable

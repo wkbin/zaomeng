@@ -50,10 +50,13 @@ import io.github.suqi8.coui.kmp.basic.Button
 import io.github.suqi8.coui.kmp.basic.ButtonDefaults
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.LoadingButton
+import io.github.suqi8.coui.kmp.basic.Surface
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.TextButton
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.Reset
+import io.github.suqi8.coui.kmp.squircle.SquircleShape
+import io.github.suqi8.coui.kmp.theme.COUIRoundCorner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -119,102 +122,127 @@ internal fun ComposerStatusBar(
     onDiscardRetry: () -> Unit,
 ) {
         if (state.pendingUserMessage == null && state.failedOperationId.isNotBlank() && !state.sending) {
-            Column(
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                    .padding(top = 8.dp),
+                shape = SquircleShape(COUIRoundCorner.Normal.M, COUIRoundCorner.Normal.Weight),
+                color = COUITheme.colorScheme.containerRed,
             ) {
-                Text(
-                    when {
-                        state.sendOutcomeUnknown ->
-                            "连接中断，先核对本地结果；重试会沿用本次发送标识，不会重复生成。"
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        when {
+                            state.sendOutcomeUnknown ->
+                                "连接中断，先核对本地结果；重试会沿用本次发送标识，不会重复生成。"
 
-                        state.session?.status != "ready" ->
-                            "回复在本机仍处于待处理状态，可重试同一次生成或恢复会话。"
+                            state.session?.status != "ready" ->
+                                "回复在本机仍处于待处理状态，可重试同一次生成或恢复会话。"
 
-                        else ->
-                            "本次生成失败。重试会沿用原发送标识，也可以保留输入后修改。"
-                    },
-                    style = COUITheme.textStyles.description,
-                    color = COUITheme.colorScheme.error,
-                )
-                Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-                    if (state.sendOutcomeUnknown || state.session?.status != "ready") {
-                        TextButton(
-                            text = if (state.session?.status == "ready") "核对状态" else "恢复会话",
-                            onClick = if (state.session?.status == "ready") onReconcile else onRecover,
+                            else ->
+                                "本次生成失败。重试会沿用原发送标识，也可以保留输入后修改。"
+                        },
+                        style = COUITheme.textStyles.description,
+                        color = COUITheme.colorScheme.red,
+                    )
+                    Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                        if (state.sendOutcomeUnknown || state.session?.status != "ready") {
+                            TextButton(
+                                text = if (state.session?.status == "ready") "核对状态" else "恢复会话",
+                                onClick = if (state.session?.status == "ready") onReconcile else onRecover,
+                                enabled = !state.recovering,
+                                minWidth = ButtonDefaults.MinWidthSmall,
+                            )
+                        } else {
+                            TextButton(
+                                text = "编辑消息",
+                                onClick = onDiscardRetry,
+                                enabled = !state.recovering,
+                                minWidth = ButtonDefaults.MinWidthSmall,
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Button(
+                            onClick = onRetry,
                             enabled = !state.recovering,
                             minWidth = ButtonDefaults.MinWidthSmall,
-                        )
-                    } else {
-                        TextButton(
-                            text = "编辑消息",
-                            onClick = onDiscardRetry,
-                            enabled = !state.recovering,
-                            minWidth = ButtonDefaults.MinWidthSmall,
-                        )
-                    }
-                    Button(
-                        onClick = onRetry,
-                        enabled = !state.recovering,
-                        minWidth = ButtonDefaults.MinWidthSmall,
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                    ) {
-                        Icon(
-                            COUIIcons.Reset,
-                            contentDescription = null,
-                            modifier = Modifier.size(17.dp),
-                        )
-                        Text("重试", modifier = Modifier.padding(start = 5.dp))
+                            colors = ButtonDefaults.buttonColorsPrimary(),
+                        ) {
+                            Icon(
+                                COUIIcons.Reset,
+                                contentDescription = null,
+                                modifier = Modifier.size(17.dp),
+                            )
+                            Text("重试", modifier = Modifier.padding(start = 5.dp))
+                        }
                     }
                 }
             }
         } else if (state.pendingUserMessage == null && state.sendOutcomeUnknown) {
-            Row(
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(top = 8.dp),
+                shape = SquircleShape(COUIRoundCorner.Normal.M, COUIRoundCorner.Normal.Weight),
+                color = COUITheme.colorScheme.containerRed,
             ) {
-                Text(
-                    if (state.session?.status == "ready") {
-                        "上一次发送结果尚未核对，确认前不会重复发送。"
-                    } else {
-                        "上一次发送仍处于待处理状态，可以放弃这轮并恢复会话。"
-                    },
-                    modifier = Modifier.weight(1f),
-                    style = COUITheme.textStyles.description,
-                    color = COUITheme.colorScheme.error,
-                )
-                LoadingButton(
-                    text = if (state.session?.status == "ready") "核对结果" else "恢复会话",
-                    onClick = if (state.session?.status == "ready") onReconcile else onRecover,
-                    isLoading = state.recovering,
-                    enabled = !state.sending && !state.recovering,
-                    minWidth = ButtonDefaults.MinWidthSmall,
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        if (state.session?.status == "ready") {
+                            "上一次发送结果尚未核对，确认前不会重复发送。"
+                        } else {
+                            "上一次发送仍处于待处理状态，可以放弃这轮并恢复会话。"
+                        },
+                        modifier = Modifier.weight(1f),
+                        style = COUITheme.textStyles.description,
+                        color = COUITheme.colorScheme.red,
+                    )
+                    LoadingButton(
+                        text = if (state.session?.status == "ready") "核对结果" else "恢复会话",
+                        onClick = if (state.session?.status == "ready") onReconcile else onRecover,
+                        isLoading = state.recovering,
+                        enabled = !state.sending && !state.recovering,
+                        minWidth = ButtonDefaults.MinWidthSmall,
+                    )
+                }
             }
         } else if (state.session?.status != "ready") {
-            Row(
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(top = 8.dp),
+                shape = SquircleShape(COUIRoundCorner.Normal.M, COUIRoundCorner.Normal.Weight),
+                color = COUITheme.colorScheme.containerRed,
             ) {
-                Text(
-                    "上一次生成没有正常结束，恢复后可以继续发送。",
-                    modifier = Modifier.weight(1f),
-                    style = COUITheme.textStyles.description,
-                    color = COUITheme.colorScheme.error,
-                )
-                LoadingButton(
-                    text = "恢复会话",
-                    onClick = onRecover,
-                    isLoading = state.recovering,
-                    enabled = !state.sending && !state.recovering,
-                    minWidth = ButtonDefaults.MinWidthSmall,
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        "上一次生成没有正常结束，恢复后可以继续发送。",
+                        modifier = Modifier.weight(1f),
+                        style = COUITheme.textStyles.description,
+                        color = COUITheme.colorScheme.red,
+                    )
+                    LoadingButton(
+                        text = "恢复会话",
+                        onClick = onRecover,
+                        isLoading = state.recovering,
+                        enabled = !state.sending && !state.recovering,
+                        minWidth = ButtonDefaults.MinWidthSmall,
+                    )
+                }
             }
         }
 }

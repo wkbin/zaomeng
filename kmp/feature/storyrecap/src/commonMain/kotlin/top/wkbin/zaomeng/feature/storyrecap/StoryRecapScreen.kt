@@ -34,9 +34,12 @@ import io.github.suqi8.coui.kmp.basic.HorizontalDivider
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.IconButton
 import io.github.suqi8.coui.kmp.basic.SnackbarHostState
+import io.github.suqi8.coui.kmp.basic.TagView
+import io.github.suqi8.coui.kmp.basic.TagViewDefaults
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.Refresh
+import io.github.suqi8.coui.kmp.icon.extended.Report
 import io.github.suqi8.coui.kmp.icon.extended.Share
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import org.koin.compose.koinInject
@@ -48,10 +51,14 @@ import top.wkbin.zaomeng.data.api.StoryRelationChangeDto
 import top.wkbin.zaomeng.platform.NovelConversionForeground
 import top.wkbin.zaomeng.platform.rememberNotificationPermissionRequester
 import top.wkbin.zaomeng.platform.rememberShareText
+import top.wkbin.zaomeng.ui.coui.CouiLoadingView
+import top.wkbin.zaomeng.ui.coui.CouiNoticeBanner
+import top.wkbin.zaomeng.ui.coui.CouiNoticeTone
+import top.wkbin.zaomeng.ui.coui.CouiPageList
 import top.wkbin.zaomeng.ui.coui.CouiPageScaffold
 import top.wkbin.zaomeng.ui.coui.CouiTopBarStyle
-import top.wkbin.zaomeng.ui.coui.couiPageScroll
 import top.wkbin.zaomeng.ui.coui.isWideWindow
+import top.wkbin.zaomeng.ui.theme.AppDimens
 
 @Composable
 fun StoryRecapScreen(
@@ -117,14 +124,12 @@ fun StoryRecapScreen(
     ) { scope ->
         Box(Modifier.fillMaxSize()) {
             when {
-                state.loading || (state.projectionStatus == "building" && recap == null) -> Box(
-                    Modifier
+                state.loading || (state.projectionStatus == "building" && recap == null) -> CouiLoadingView(
+                    message = "正在生成剧情复盘…",
+                    modifier = Modifier
                         .fillMaxSize()
                         .padding(scope.contentPadding),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator()
-                }
+                )
 
                 state.error.isNotBlank() && recap == null -> RecapLoadError(
                     message = state.error,
@@ -140,29 +145,18 @@ fun StoryRecapScreen(
                         .padding(scope.contentPadding),
                 )
 
-                else -> LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(scope.contentPadding)
-                        .couiPageScroll(scope),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                else -> CouiPageList(
+                    scope = scope,
+                    horizontalPadding = AppDimens.screenPadding,
+                    verticalArrangement = Arrangement.spacedBy(AppDimens.itemSpacing),
                 ) {
                     if (state.error.isNotBlank()) {
                         item(key = "projection-error") {
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.defaultColors(
-                                    color = COUITheme.colorScheme.errorTextBg,
-                                ),
-                            ) {
-                                Text(
-                                    text = "摘要已过期：${state.error}",
-                                    modifier = Modifier.padding(12.dp),
-                                    color = COUITheme.colorScheme.error,
-                                    style = COUITheme.textStyles.bodyXS,
-                                )
-                            }
+                            CouiNoticeBanner(
+                                message = "摘要已过期：${state.error}",
+                                tone = CouiNoticeTone.Error,
+                                icon = COUIIcons.Report,
+                            )
                         }
                     }
                     item(key = "header") { RecapHeader(recap) }
@@ -235,14 +229,16 @@ private fun RecapHeader(recap: StoryRecapDto) {
             )
             if (meta.isNotEmpty()) {
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     meta.forEach { item ->
-                        Text(
+                        TagView(
                             text = item,
-                            style = COUITheme.textStyles.buttonS,
-                            color = COUITheme.colorScheme.labelPrimary,
+                            colors = TagViewDefaults.tagViewColors(
+                                containerColor = COUITheme.colorScheme.cardBackground,
+                                contentColor = COUITheme.colorScheme.labelPrimary,
+                            ),
                         )
                     }
                 }
@@ -411,11 +407,8 @@ private fun NovelConversionCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(
-            color = COUITheme.colorScheme.backgroundWithCard,
-        ),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(AppDimens.cardPadding), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 text = if (started) "小说生成已在后台开始" else "生成本章小说",
                 style = COUITheme.textStyles.headlineXS,
@@ -472,11 +465,8 @@ private fun RecapSectionCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.defaultColors(
-            color = COUITheme.colorScheme.backgroundWithCard,
-        ),
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(AppDimens.cardPadding), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
                 text = title,
                 style = COUITheme.textStyles.headlineXS,
@@ -503,16 +493,13 @@ private fun RecapLoadError(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier.padding(24.dp), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = message,
-                style = COUITheme.textStyles.bodyM,
-                color = COUITheme.colorScheme.error,
-            )
-            Button(onClick = onRetry, modifier = Modifier.padding(top = 14.dp)) {
-                Text("重新载入")
-            }
-        }
+    Box(modifier.padding(AppDimens.screenPadding), contentAlignment = Alignment.Center) {
+        CouiNoticeBanner(
+            message = message,
+            tone = CouiNoticeTone.Error,
+            icon = COUIIcons.Report,
+            actionText = "重新载入",
+            onAction = onRetry,
+        )
     }
 }

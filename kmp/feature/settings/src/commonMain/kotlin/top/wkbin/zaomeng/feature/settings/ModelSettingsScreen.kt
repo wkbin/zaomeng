@@ -1,14 +1,12 @@
 package top.wkbin.zaomeng.feature.settings
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -37,34 +36,43 @@ import io.github.suqi8.coui.kmp.basic.BasicComponent
 import io.github.suqi8.coui.kmp.basic.Button
 import io.github.suqi8.coui.kmp.basic.ButtonDefaults
 import io.github.suqi8.coui.kmp.basic.Card
+import io.github.suqi8.coui.kmp.basic.CardDefaults
 import io.github.suqi8.coui.kmp.basic.CardListGroup
-import io.github.suqi8.coui.kmp.basic.Chip
 import io.github.suqi8.coui.kmp.basic.CircularProgressIndicator
 import io.github.suqi8.coui.kmp.basic.EmptyState
 import io.github.suqi8.coui.kmp.basic.EmptyStateSizeType
 import io.github.suqi8.coui.kmp.basic.FloatingActionButton
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.IconButton
+import io.github.suqi8.coui.kmp.basic.TagView
+import io.github.suqi8.coui.kmp.basic.TagViewDefaults
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.TextButton
-import io.github.suqi8.coui.kmp.basic.TextField
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.Add
 import io.github.suqi8.coui.kmp.icon.extended.ChevronForward
 import io.github.suqi8.coui.kmp.icon.extended.Delete
 import io.github.suqi8.coui.kmp.icon.extended.Hide
+import io.github.suqi8.coui.kmp.icon.extended.Info
 import io.github.suqi8.coui.kmp.icon.extended.Ok
+import io.github.suqi8.coui.kmp.icon.extended.Report
 import io.github.suqi8.coui.kmp.icon.extended.Show
 import io.github.suqi8.coui.kmp.overlay.OverlayBottomSheet
+import io.github.suqi8.coui.kmp.preference.PreferenceCategory
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import top.wkbin.zaomeng.data.api.ModelProfileDto
 import top.wkbin.zaomeng.platform.ProviderLogoMark
 import top.wkbin.zaomeng.ui.coui.CouiAlertDialog
-import top.wkbin.zaomeng.ui.coui.CouiPage
+import top.wkbin.zaomeng.ui.coui.CouiBottomBar
+import top.wkbin.zaomeng.ui.coui.CouiLoadingView
+import top.wkbin.zaomeng.ui.coui.CouiNoticeBanner
+import top.wkbin.zaomeng.ui.coui.CouiNoticeTone
+import top.wkbin.zaomeng.ui.coui.CouiPageList
 import top.wkbin.zaomeng.ui.coui.CouiPageScaffold
+import top.wkbin.zaomeng.ui.coui.CouiTextField
 import top.wkbin.zaomeng.ui.coui.CouiTopBarStyle
-import top.wkbin.zaomeng.ui.coui.couiPageScroll
 import top.wkbin.zaomeng.ui.coui.isWideWindow
+import top.wkbin.zaomeng.ui.theme.AppDimens
 
 @Composable
 fun ModelSettingsScreen(
@@ -82,39 +90,73 @@ fun ModelSettingsScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    CouiPage(
+    CouiPageScaffold(
         title = "模型档案",
         topBarStyle = CouiTopBarStyle.Small,
         onBack = onBack,
         wide = isWideWindow(),
-        overlays = {
-            Box(
-                modifier = Modifier.fillMaxSize().padding(16.dp),
-                contentAlignment = Alignment.BottomEnd,
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = onAddProfile,
+                visible = !state.loading && state.profiles.isNotEmpty(),
             ) {
-                FloatingActionButton(onClick = onAddProfile) {
-                    Icon(COUIIcons.Add, contentDescription = "新增模型档案")
-                }
+                Icon(COUIIcons.Add, contentDescription = "新增模型档案")
             }
         },
-    ) {
-        if (state.loading) {
-            item { LoadingContent(Modifier.fillMaxWidth(), "正在读取模型档案…") }
-        } else {
-            if (state.error.isNotBlank() || state.message.isNotBlank()) {
-                item { StatusMessage(state.error.ifBlank { state.message }, state.error.isNotBlank()) }
-            }
-            if (state.profiles.isEmpty()) {
-                item { EmptyProfiles(onAddProfile) }
-            } else {
-                items(state.profiles, key = { it.profileId }) { profile ->
-                    ModelProfileCard(
-                        profile = profile,
-                        active = profile.profileId == state.activeProfileId,
-                        switching = profile.profileId == state.switchingProfileId,
-                        onEdit = { onEditProfile(profile.profileId) },
-                        onActivate = { viewModel.activate(profile) },
-                    )
+    ) { scope ->
+        when {
+            state.loading -> CouiLoadingView(
+                message = "正在读取模型档案…",
+                modifier = Modifier.padding(scope.contentPadding),
+            )
+
+            state.profiles.isEmpty() && state.error.isBlank() && state.message.isBlank() -> EmptyState(
+                title = "暂无模型档案",
+                subtitle = "添加一个模型服务后即可开始蒸馏和聊天。",
+                actionText = "新增模型档案",
+                onActionClick = onAddProfile,
+                sizeType = EmptyStateSizeType.Auto,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(scope.contentPadding)
+                    .padding(horizontal = AppDimens.screenPadding),
+            )
+
+            else -> CouiPageList(
+                scope = scope,
+                horizontalPadding = AppDimens.screenPadding,
+                verticalArrangement = Arrangement.spacedBy(AppDimens.itemSpacing),
+                bottomExtra = AppDimens.fabBottomClearance,
+            ) {
+                if (state.error.isNotBlank() || state.message.isNotBlank()) {
+                    item(key = "status_message") {
+                        StatusMessage(
+                            text = state.error.ifBlank { state.message },
+                            error = state.error.isNotBlank(),
+                        )
+                    }
+                }
+                if (state.profiles.isEmpty()) {
+                    item(key = "empty_profiles") {
+                        EmptyState(
+                            title = "暂无模型档案",
+                            subtitle = "添加一个模型服务后即可开始蒸馏和聊天。",
+                            actionText = "新增模型档案",
+                            onActionClick = onAddProfile,
+                            sizeType = EmptyStateSizeType.Small,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
+                        )
+                    }
+                } else {
+                    items(state.profiles, key = { it.profileId }) { profile ->
+                        ModelProfileCard(
+                            profile = profile,
+                            active = profile.profileId == state.activeProfileId,
+                            switching = profile.profileId == state.switchingProfileId,
+                            onEdit = { onEditProfile(profile.profileId) },
+                            onActivate = { viewModel.activate(profile) },
+                        )
+                    }
                 }
             }
         }
@@ -152,53 +194,78 @@ fun ModelProfileEditorScreen(
 
     CouiPageScaffold(
         title = if (state.isNew) "新增模型档案" else "编辑模型档案",
+        topBarStyle = CouiTopBarStyle.Small,
         onBack = ::requestBack,
         wide = isWideWindow(),
         bottomBar = {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Button(
-                    onClick = viewModel::testConnection,
-                    modifier = Modifier.weight(1f),
-                    enabled = !state.loading && !state.saving && !state.testing && !state.detecting && !state.deleting,
-                    // 用 COUI 的次要按钮底色；buttonColorsTransparent 是给图片上的浮层用的，
-                    // 白字 + 半透明白底在浅色页面上等于看不见。
-                    colors = ButtonDefaults.buttonColors(),
-                ) {
-                    if (state.testing) ProgressIcon()
-                    Text(if (state.testing) "测试中…" else "测试连接")
-                }
-                Button(
-                    onClick = viewModel::save,
-                    modifier = Modifier.weight(1f),
-                    enabled = !state.loading && !state.saving && !state.testing && !state.detecting && !state.deleting,
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) {
-                    if (state.saving) ProgressIcon()
-                    Text(if (state.saving) "保存中…" else if (state.isNew) "创建并启用" else "保存")
+            if (!state.loading) {
+                CouiBottomBar {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Button(
+                            onClick = viewModel::testConnection,
+                            modifier = Modifier.weight(1f),
+                            enabled = !state.saving && !state.testing && !state.detecting && !state.deleting,
+                            colors = ButtonDefaults.buttonColors(),
+                        ) {
+                            if (state.testing) {
+                                ProgressIcon()
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Text(if (state.testing) "测试中…" else "测试连接")
+                        }
+                        Button(
+                            onClick = viewModel::save,
+                            modifier = Modifier.weight(1f),
+                            enabled = !state.saving && !state.testing && !state.detecting && !state.deleting,
+                            colors = ButtonDefaults.buttonColorsPrimary(),
+                        ) {
+                            if (state.saving) {
+                                ProgressIcon()
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Text(if (state.saving) "保存中…" else if (state.isNew) "创建并启用" else "保存")
+                        }
+                    }
                 }
             }
         },
     ) { scope ->
-        Box(Modifier.fillMaxSize()) {
-            LazyColumn(
-                modifier = Modifier.couiPageScroll(scope),
-                contentPadding = scope.contentPadding,
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+        if (state.loading) {
+            CouiLoadingView(
+                message = "正在读取模型档案…",
+                modifier = Modifier.padding(scope.contentPadding),
+            )
+        } else {
+            CouiPageList(
+                scope = scope,
+                verticalArrangement = Arrangement.Top,
             ) {
-                if (state.loading) {
-                    item { LoadingContent(Modifier.fillMaxWidth(), "正在读取模型档案…") }
-                } else {
-                    if (state.error.isNotBlank() || state.message.isNotBlank()) {
-                        item { StatusMessage(state.error.ifBlank { state.message }, state.error.isNotBlank()) }
+                if (state.error.isNotBlank() || state.message.isNotBlank()) {
+                    item(key = "editor_status") {
+                        StatusMessage(
+                            text = state.error.ifBlank { state.message },
+                            error = state.error.isNotBlank(),
+                            modifier = Modifier
+                                .padding(horizontal = AppDimens.screenPadding)
+                                .padding(bottom = AppDimens.screenPadding),
+                        )
                     }
-                    item {
-                        EditorSection("档案信息") {
+                }
+                item(key = "profile_info") {
+                    PreferenceCategory(title = "档案信息")
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AppDimens.screenPadding)
+                            .padding(bottom = AppDimens.screenPadding),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(AppDimens.cardPadding),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
                             EditorField(
                                 value = state.profileName,
                                 onValueChange = viewModel::updateProfileName,
@@ -207,121 +274,204 @@ fun ModelProfileEditorScreen(
                             )
                         }
                     }
-                    item {
-                        EditorSection("模型服务") {
-                            SelectionRow(
-                                title = "服务商预设",
-                                value = catalog?.title ?: "选择服务商预设",
-                                leading = { catalog?.let { ProviderLogo(it.id) } },
-                                onClick = { showCatalogSheet = true },
-                            )
-                            if (catalog?.id == "custom" || catalog == null) {
-                                EditorField(
-                                    value = state.provider,
-                                    onValueChange = viewModel::updateProvider,
-                                    label = "服务商类型",
-                                    placeholder = "openai-compatible / openai / anthropic / ollama",
+                }
+                item(key = "model_service") {
+                    PreferenceCategory(title = "模型服务")
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AppDimens.screenPadding)
+                            .padding(bottom = AppDimens.screenPadding),
+                    ) {
+                        val needsDiscovery = canDiscoverModels && catalog?.models.orEmpty().isEmpty() &&
+                            state.discoveredModels.isEmpty()
+                        val modelTitle = catalog?.models?.firstOrNull { it.id == state.model }?.title
+                            ?: state.model.ifBlank { if (needsDiscovery) "拉取并选择" else "选择模型" }
+                        CardListGroup {
+                            item(key = "catalog_preset") {
+                                SettingsRow(
+                                    title = "服务商预设",
+                                    leadingIcon = null,
+                                    value = catalog?.title ?: "选择服务商预设",
+                                    onClick = { showCatalogSheet = true },
                                 )
                             }
-                            EditorField(
-                                value = state.baseUrl,
-                                onValueChange = viewModel::updateBaseUrl,
-                                label = "接口地址",
-                                placeholder = "留空使用服务商默认地址",
-                                supportingText = if (state.provider == "ollama") "127.0.0.1 指向手机自身；电脑上的 Ollama 请填写局域网地址。" else null,
-                            )
-                            if (state.provider != "ollama") {
-                                EditorField(
-                                    value = state.apiKey,
-                                    onValueChange = viewModel::updateApiKey,
-                                    label = "API Key",
-                                    placeholder = if (state.apiKeyConfigured) "已保存；留空继续沿用" else "输入模型服务密钥",
-                                    supportingText = "公开模型列表可留空直接拉取。",
-                                    password = !showApiKey,
-                                    trailingIcon = {
-                                        IconButton(onClick = { showApiKey = !showApiKey }) {
-                                            Icon(
-                                                if (showApiKey) COUIIcons.Hide else COUIIcons.Show,
-                                                if (showApiKey) "隐藏 API Key" else "显示 API Key",
+                            item(key = "service_inputs") {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = AppDimens.cardPadding, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    catalog?.let {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            ProviderLogo(it.id)
+                                            Text(
+                                                text = it.title,
+                                                style = COUITheme.textStyles.bodyM,
+                                                fontWeight = FontWeight.Medium,
                                             )
                                         }
+                                    }
+                                    if (catalog?.id == "custom" || catalog == null) {
+                                        EditorField(
+                                            value = state.provider,
+                                            onValueChange = viewModel::updateProvider,
+                                            label = "服务商类型",
+                                            placeholder = "openai-compatible / openai / anthropic / ollama",
+                                        )
+                                    }
+                                    EditorField(
+                                        value = state.baseUrl,
+                                        onValueChange = viewModel::updateBaseUrl,
+                                        label = "接口地址",
+                                        placeholder = "留空使用服务商默认地址",
+                                        supportingText = if (state.provider == "ollama") "127.0.0.1 指向本机自身；局域网 Ollama 请填写主机地址。" else null,
+                                    )
+                                    if (state.provider != "ollama") {
+                                        EditorField(
+                                            value = state.apiKey,
+                                            onValueChange = viewModel::updateApiKey,
+                                            label = "API Key",
+                                            placeholder = if (state.apiKeyConfigured) "已保存；留空继续沿用" else "输入模型服务密钥",
+                                            supportingText = "公开模型列表可留空直接拉取。",
+                                            password = !showApiKey,
+                                            trailingIcon = {
+                                                IconButton(onClick = { showApiKey = !showApiKey }) {
+                                                    Icon(
+                                                        if (showApiKey) COUIIcons.Hide else COUIIcons.Show,
+                                                        if (showApiKey) "隐藏 API Key" else "显示 API Key",
+                                                    )
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                            item(key = "model_name") {
+                                SettingsRow(
+                                    title = "模型名称",
+                                    value = modelTitle,
+                                    onClick = {
+                                        showModelSheet = true
+                                        if (needsDiscovery) viewModel.discoverModels()
                                     },
                                 )
                             }
-                            val needsDiscovery = canDiscoverModels && catalog?.models.orEmpty().isEmpty() &&
-                                state.discoveredModels.isEmpty()
-                            val modelTitle = catalog?.models?.firstOrNull { it.id == state.model }?.title
-                                ?: state.model.ifBlank { if (needsDiscovery) "拉取并选择" else "选择模型" }
-                            SelectionRow(
-                                title = "模型名称",
-                                value = modelTitle,
-                                onClick = {
-                                    showModelSheet = true
-                                    if (needsDiscovery) viewModel.discoverModels()
-                                },
-                            )
                             if (showManualModelInput) {
-                                EditorField(state.model, viewModel::updateModel, "手动输入模型名称", "例如 gpt-5-mini")
-                            }
-                        }
-                    }
-                    if (supportsReasoningControls(state)) {
-                        item {
-                            EditorSection("模型推理") {
-                                SelectionRow(
-                                    title = "推理强度",
-                                    subtitle = "选项取决于模型接口；没有“关闭”时，服务商不支持关闭推理。",
-                                    value = reasoningEffortLabel(state.reasoningEffort),
-                                    onClick = { showReasoningEffortSheet = true },
-                                )
-                            }
-                        }
-                    }
-                    item {
-                        EditorSection("高级设置") {
-                            EditorField(
-                                value = state.requestTimeoutSeconds,
-                                onValueChange = viewModel::updateRequestTimeout,
-                                label = "请求超时（秒）",
-                                placeholder = "60",
-                                supportingText = "适用于非流式模型请求和连接测试，可设为 1 到 300 秒。",
-                                keyboardType = KeyboardType.Number,
-                            )
-                            SelectionRow(
-                                title = "最大输出 Token",
-                                subtitle = "0 表示不额外限制，范围为 0 到 16000。",
-                                value = state.maxTokens.ifBlank { "0" },
-                                onClick = {
-                                    maxTokensDraft = state.maxTokens
-                                    showMaxTokensSheet = true
-                                },
-                            )
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    "模型兼容检测",
-                                    style = COUITheme.textStyles.bodyL,
-                                    color = COUITheme.colorScheme.labelPrimary,
-                                )
-                                Text(
-                                    "实际请求接口，检测首字时间、SSE 分块、JSON/NDJSON、response_format、关闭推理和 token 参数。",
-                                    style = COUITheme.textStyles.bodyS,
-                                    color = COUITheme.colorScheme.labelSecondary,
-                                )
-                                Button(
-                                    onClick = viewModel::detectCapabilities,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    enabled = !state.detecting && !state.testing && !state.saving,
-                                    colors = ButtonDefaults.buttonColors(),
-                                ) {
-                                    if (state.detecting) ProgressIcon()
-                                    Text(if (state.detecting) "检测中，可能需要数十秒…" else "一键检测模型能力")
+                                item(key = "manual_model_input") {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = AppDimens.cardPadding, vertical = 12.dp),
+                                    ) {
+                                        EditorField(state.model, viewModel::updateModel, "手动输入模型名称", "例如 gpt-5-mini")
+                                    }
                                 }
                             }
                         }
                     }
-                    state.capabilityReport?.let { report ->
-                        item {
-                            EditorSection("能力检测结果") {
+                }
+                if (supportsReasoningControls(state)) {
+                    item(key = "reasoning_controls") {
+                        PreferenceCategory(title = "模型推理")
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = AppDimens.screenPadding)
+                                .padding(bottom = AppDimens.screenPadding),
+                        ) {
+                            CardListGroup {
+                                item(key = "reasoning_effort") {
+                                    SettingsRow(
+                                        title = "推理强度",
+                                        subtitle = "选项取决于模型接口；没有“关闭”时，服务商不支持关闭推理。",
+                                        value = reasoningEffortLabel(state.reasoningEffort),
+                                        onClick = { showReasoningEffortSheet = true },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                item(key = "advanced_settings") {
+                    PreferenceCategory(title = "高级设置")
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AppDimens.screenPadding)
+                            .padding(bottom = AppDimens.screenPadding),
+                    ) {
+                        CardListGroup {
+                            item(key = "request_timeout") {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = AppDimens.cardPadding, vertical = 12.dp),
+                                ) {
+                                    EditorField(
+                                        value = state.requestTimeoutSeconds,
+                                        onValueChange = viewModel::updateRequestTimeout,
+                                        label = "请求超时（秒）",
+                                        placeholder = "60",
+                                        supportingText = "适用于非流式模型请求和连接测试，可设为 1 到 300 秒。",
+                                        keyboardType = KeyboardType.Number,
+                                    )
+                                }
+                            }
+                            item(key = "max_tokens") {
+                                SettingsRow(
+                                    title = "最大输出 Token",
+                                    subtitle = "0 表示不额外限制，范围为 0 到 16000。",
+                                    value = state.maxTokens.ifBlank { "0" },
+                                    onClick = {
+                                        maxTokensDraft = state.maxTokens
+                                        showMaxTokensSheet = true
+                                    },
+                                )
+                            }
+                            item(key = "capability_check") {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = AppDimens.cardPadding, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        "模型兼容检测",
+                                        style = COUITheme.textStyles.bodyL,
+                                        color = COUITheme.colorScheme.labelPrimary,
+                                    )
+                                    Text(
+                                        "实际请求接口，检测首字时间、SSE 分块、JSON/NDJSON、response_format、关闭推理和 token 参数。",
+                                        style = COUITheme.textStyles.bodyS,
+                                        color = COUITheme.colorScheme.labelSecondary,
+                                    )
+                                    Button(
+                                        onClick = viewModel::detectCapabilities,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        enabled = !state.detecting && !state.testing && !state.saving,
+                                        colors = ButtonDefaults.buttonColors(),
+                                    ) {
+                                        if (state.detecting) {
+                                            ProgressIcon()
+                                            Spacer(Modifier.width(6.dp))
+                                        }
+                                        Text(if (state.detecting) "检测中，可能需要数十秒…" else "一键检测模型能力")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                state.capabilityReport?.let { report ->
+                    item(key = "capability_report") {
+                        PreferenceCategory(title = "能力检测结果")
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = AppDimens.screenPadding)
+                                .padding(bottom = AppDimens.screenPadding),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(AppDimens.cardPadding),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 Text(
                                     "首字符 ${report.ttftMs} ms · 完整 ${report.totalMs} ms",
                                     style = COUITheme.textStyles.bodyM,
@@ -369,31 +519,37 @@ fun ModelProfileEditorScreen(
                             }
                         }
                     }
-                    if (!state.isNew) {
-                        item {
-                            Button(
-                                onClick = { showDeleteDialog = true },
-                                enabled = state.profileCount > 1 && !state.deleting && !state.saving,
-                                // 次要底色 + 错误色文字，既保留危险语义也不会在浅色页面上消失。
-                                colors = ButtonDefaults.buttonColors(contentColor = COUITheme.colorScheme.error),
-                            ) {
-                                if (state.deleting) ProgressIcon()
-                                Icon(
-                                    COUIIcons.Delete,
-                                    contentDescription = null,
-                                    tint = COUITheme.colorScheme.error,
-                                )
+                }
+                if (!state.isNew) {
+                    item(key = "delete_profile") {
+                        Button(
+                            onClick = { showDeleteDialog = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = AppDimens.screenPadding),
+                            enabled = state.profileCount > 1 && !state.deleting && !state.saving,
+                            colors = ButtonDefaults.buttonColors(contentColor = COUITheme.colorScheme.error),
+                        ) {
+                            if (state.deleting) {
+                                ProgressIcon()
                                 Spacer(Modifier.width(6.dp))
-                                Text(
-                                    if (state.deleting) "删除中…" else "删除模型档案",
-                                    style = COUITheme.textStyles.buttonM,
-                                    color = COUITheme.colorScheme.error,
-                                )
                             }
+                            Icon(
+                                COUIIcons.Delete,
+                                contentDescription = null,
+                                tint = COUITheme.colorScheme.error,
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                if (state.deleting) "删除中…" else "删除模型档案",
+                                style = COUITheme.textStyles.buttonM,
+                                color = COUITheme.colorScheme.error,
+                            )
                         }
                     }
                 }
             }
+        }
 
         if (showDiscardDialog) {
             CouiAlertDialog(
@@ -495,20 +651,7 @@ fun ModelProfileEditorScreen(
                 },
             )
         }
-        }
     }
-}
-
-@Composable
-private fun EmptyProfiles(onAddProfile: () -> Unit) {
-    EmptyState(
-        title = "暂无模型档案",
-        subtitle = "添加一个模型服务后即可开始蒸馏和聊天。",
-        actionText = "新增模型档案",
-        onActionClick = onAddProfile,
-        sizeType = EmptyStateSizeType.Small,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
-    )
 }
 
 @Composable
@@ -521,43 +664,53 @@ private fun ModelProfileCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
+        insideMargin = PaddingValues(AppDimens.cardPadding),
+        colors = CardDefaults.defaultColors(color = COUITheme.colorScheme.cardBackground),
         onClick = onEdit,
     ) {
-        Column(
-            Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 ProviderLogo(profileCatalogId(profile))
-                Text(
-                    profile.name.ifBlank { profile.model },
-                    modifier = Modifier.weight(1f),
-                    style = COUITheme.textStyles.bodyM,
-                    color = COUITheme.colorScheme.labelPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (active) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        "当前",
-                        style = COUITheme.textStyles.buttonM,
-                        color = COUITheme.colorScheme.primary,
+                        profile.name.ifBlank { profile.model },
+                        style = COUITheme.textStyles.headlineXS,
+                        fontWeight = FontWeight.SemiBold,
+                        color = COUITheme.colorScheme.labelPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "${profile.provider} · ${profile.model}",
+                        style = COUITheme.textStyles.bodyS,
+                        color = COUITheme.colorScheme.labelSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Icon(COUIIcons.ChevronForward, contentDescription = "编辑")
+                if (active) {
+                    TagView(
+                        text = "当前使用",
+                        colors = TagViewDefaults.tagViewColors(
+                            containerColor = COUITheme.colorScheme.containerThemeHalftone,
+                            contentColor = COUITheme.colorScheme.primaryText,
+                        ),
+                    )
+                }
+                Icon(
+                    COUIIcons.ChevronForward,
+                    contentDescription = "编辑",
+                    tint = COUITheme.colorScheme.labelTertiary,
+                )
             }
-            Text(
-                "${profile.provider} · ${profile.model}",
-                style = COUITheme.textStyles.bodyS,
-                color = COUITheme.colorScheme.labelSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (profile.configured) "连接已配置" else "尚未完成配置",
                     modifier = Modifier.weight(1f),
-                    style = COUITheme.textStyles.bodyS,
+                    style = COUITheme.textStyles.bodyXS,
                     color = if (profile.configured) COUITheme.colorScheme.primary else COUITheme.colorScheme.error,
                 )
                 if (!active && profile.configured) {
@@ -565,42 +718,12 @@ private fun ModelProfileCard(
                         text = if (switching) "切换中…" else "设为当前",
                         onClick = onActivate,
                         enabled = !switching,
+                        minWidth = 0.dp,
                     )
                 }
             }
         }
     }
-}
-
-@Composable
-private fun SelectionRow(
-    title: String,
-    value: String,
-    subtitle: String? = null,
-    leading: @Composable (() -> Unit)? = null,
-    onClick: () -> Unit,
-) {
-    BasicComponent(
-        modifier = Modifier.fillMaxWidth(),
-        title = title,
-        summary = subtitle,
-        startAction = leading,
-        endActions = {
-            Text(
-                value,
-                style = COUITheme.textStyles.bodyM,
-                color = COUITheme.colorScheme.labelSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Icon(
-                COUIIcons.ChevronForward,
-                contentDescription = null,
-                tint = COUITheme.colorScheme.labelSecondary,
-            )
-        },
-        onClick = onClick,
-    )
 }
 
 @Composable
@@ -616,7 +739,7 @@ private fun CatalogSelectionSheet(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 32.dp),
         ) {
             item {
                 Text(
@@ -661,7 +784,7 @@ private fun ModelSelectionSheet(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 32.dp),
         ) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -672,7 +795,10 @@ private fun ModelSelectionSheet(
                             modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(),
                         ) {
-                            if (discovering) ProgressIcon()
+                            if (discovering) {
+                                ProgressIcon()
+                                Spacer(Modifier.width(6.dp))
+                            }
                             Text(if (discovering) "正在拉取模型…" else "拉取模型列表")
                         }
                     }
@@ -687,7 +813,7 @@ private fun ModelSelectionSheet(
                             )
                         }
                     }
-                    TextButton(text = "手动输入模型名称", onClick = onManualInput)
+                    TextButton(text = "手动输入模型名称", onClick = onManualInput, minWidth = 0.dp)
                 }
             }
             items(filteredModels, key = { it.id }) { model ->
@@ -747,6 +873,7 @@ private fun MaxTokensSheet(
             EditorField(value, onValueChange, "最大输出 Token", "0", keyboardType = KeyboardType.Number)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(text = "取消", onClick = onDismiss)
+                Spacer(Modifier.width(8.dp))
                 Button(onClick = onConfirm, colors = ButtonDefaults.buttonColorsPrimary()) {
                     Text("确认")
                 }
@@ -794,7 +921,7 @@ private fun ReasoningEffortSheet(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 32.dp),
         ) {
             item {
                 Text(
@@ -816,30 +943,6 @@ private fun ReasoningEffortSheet(
 }
 
 @Composable
-private fun EditorSection(title: String, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            title,
-            modifier = Modifier.padding(horizontal = 16.dp),
-            style = COUITheme.textStyles.bodyS,
-            color = COUITheme.colorScheme.labelSecondary,
-        )
-        Card(modifier = Modifier.fillMaxWidth()) {
-            CardListGroup {
-                item {
-                    Column(
-                        Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        content()
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun EditorField(
     value: String,
     onValueChange: (String) -> Unit,
@@ -851,13 +954,11 @@ private fun EditorField(
     trailingIcon: @Composable (() -> Unit)? = null,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        TextField(
+        CouiTextField(
             value = value,
             onValueChange = onValueChange,
             modifier = Modifier.fillMaxWidth(),
             label = label,
-            enabled = true,
-            readOnly = false,
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
             visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
@@ -876,30 +977,23 @@ private fun EditorField(
 }
 
 @Composable
-private fun LoadingContent(modifier: Modifier, text: String) {
-    Column(modifier, verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        CircularProgressIndicator()
-        Spacer(Modifier.height(12.dp))
-        Text(
-            text,
-            style = COUITheme.textStyles.bodyM,
-            color = COUITheme.colorScheme.labelSecondary,
-        )
-    }
-}
-
-@Composable
-private fun StatusMessage(text: String, error: Boolean) {
-    Text(
-        text,
-        style = COUITheme.textStyles.bodyS,
-        color = if (error) COUITheme.colorScheme.error else COUITheme.colorScheme.primary,
+private fun StatusMessage(
+    text: String,
+    error: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    CouiNoticeBanner(
+        message = text,
+        tone = if (error) CouiNoticeTone.Error else CouiNoticeTone.Info,
+        icon = if (error) COUIIcons.Report else COUIIcons.Info,
+        modifier = modifier,
     )
 }
 
 @Composable
 private fun ProgressIcon() = CircularProgressIndicator(
-    modifier = Modifier.size(18.dp).padding(end = 6.dp),
+    modifier = Modifier.size(18.dp),
+    size = 18.dp,
     strokeWidth = 2.dp,
 )
 

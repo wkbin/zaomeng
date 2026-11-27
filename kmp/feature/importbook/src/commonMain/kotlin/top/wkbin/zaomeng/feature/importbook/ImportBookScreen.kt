@@ -4,15 +4,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,7 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -32,20 +29,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.suqi8.coui.kmp.basic.Button
 import io.github.suqi8.coui.kmp.basic.ButtonDefaults
 import io.github.suqi8.coui.kmp.basic.Card
-import io.github.suqi8.coui.kmp.basic.CardDefaults
 import io.github.suqi8.coui.kmp.basic.CardListGroup
 import io.github.suqi8.coui.kmp.basic.CircularProgressIndicator
 import io.github.suqi8.coui.kmp.basic.Icon
-import io.github.suqi8.coui.kmp.basic.Surface
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.TextButton
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.Contacts
 import io.github.suqi8.coui.kmp.icon.extended.Download
 import io.github.suqi8.coui.kmp.icon.extended.Folder
+import io.github.suqi8.coui.kmp.icon.extended.Info
 import io.github.suqi8.coui.kmp.icon.extended.Layers
 import io.github.suqi8.coui.kmp.icon.extended.Notes
+import io.github.suqi8.coui.kmp.icon.extended.Ok
+import io.github.suqi8.coui.kmp.icon.extended.Report
 import io.github.suqi8.coui.kmp.preference.ArrowPreference
+import io.github.suqi8.coui.kmp.preference.PreferenceCategory
 import io.github.suqi8.coui.kmp.preference.RadioButtonPreference
 import io.github.suqi8.coui.kmp.preference.SwitchPreference
 import io.github.suqi8.coui.kmp.theme.COUITheme
@@ -55,11 +54,15 @@ import top.wkbin.zaomeng.platform.formatOneDecimal
 import top.wkbin.zaomeng.platform.rememberDocumentPicker
 import top.wkbin.zaomeng.platform.rememberNotificationPermissionRequester
 import top.wkbin.zaomeng.ui.coui.CouiAlertDialog
+import top.wkbin.zaomeng.ui.coui.CouiBottomBar
+import top.wkbin.zaomeng.ui.coui.CouiNoticeBanner
+import top.wkbin.zaomeng.ui.coui.CouiNoticeTone
+import top.wkbin.zaomeng.ui.coui.CouiPageList
 import top.wkbin.zaomeng.ui.coui.CouiPageScaffold
 import top.wkbin.zaomeng.ui.coui.CouiTextField
 import top.wkbin.zaomeng.ui.coui.CouiTopBarStyle
-import top.wkbin.zaomeng.ui.coui.couiPageScroll
 import top.wkbin.zaomeng.ui.coui.isWideWindow
+import top.wkbin.zaomeng.ui.theme.AppDimens
 
 @Composable
 fun ImportBookScreen(
@@ -166,48 +169,45 @@ fun ImportBookScreen(
         },
         bottomBar = {
             if (hasDocument) {
-                Surface(shadowElevation = 3.dp) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().navigationBarsPadding()
-                            .padding(horizontal = 20.dp, vertical = 8.dp),
+                CouiBottomBar {
+                    if (state.error.isNotBlank()) {
+                        CouiNoticeBanner(
+                            message = state.error,
+                            tone = CouiNoticeTone.Error,
+                            icon = COUIIcons.Report,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    if (worldBook && state.targetRunId.isBlank() && state.worldBookTargets.isNotEmpty()) {
+                        Text(
+                            "请先选择目标书卷",
+                            modifier = Modifier.padding(bottom = 8.dp),
+                            style = COUITheme.textStyles.bodyXS,
+                            color = COUITheme.colorScheme.labelSecondary,
+                        )
+                    }
+                    Button(
+                        onClick = ::requestImport,
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = canSubmit,
+                        colors = ButtonDefaults.buttonColorsPrimary(),
                     ) {
-                        if (state.error.isNotBlank()) {
-                            Text(
-                                state.error,
-                                style = COUITheme.textStyles.bodyXS,
-                                color = COUITheme.colorScheme.error,
-                            )
+                        if (state.submitting) {
+                            CircularProgressIndicator(size = 20.dp, strokeWidth = 2.dp)
+                            Spacer(Modifier.width(10.dp))
                         }
-                        if (worldBook && state.targetRunId.isBlank() && state.worldBookTargets.isNotEmpty()) {
-                            Text(
-                                "请先选择目标书卷",
-                                style = COUITheme.textStyles.bodyXS,
-                                color = COUITheme.colorScheme.labelSecondary,
-                            )
-                        }
-                        Button(
-                            onClick = ::requestImport,
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = canSubmit,
-                            colors = ButtonDefaults.buttonColorsPrimary(),
-                        ) {
-                            if (state.submitting) {
-                                CircularProgressIndicator(size = 20.dp, strokeWidth = 2.dp)
-                            }
-                            Text(
-                                when {
-                                    state.submitting -> "处理中…"
-                                    state.documentKind == ImportDocumentKind.CharacterCard -> "导入角色卡"
-                                    replacingWorldBook -> "替换世界书"
-                                    worldBook -> "挂载世界书"
-                                    state.packageFile -> "导入书卷包"
-                                    state.autoDistill -> "导入并开始蒸馏"
-                                    else -> "导入到书架"
-                                },
-                                style = COUITheme.textStyles.buttonM,
-                                modifier = if (state.submitting) Modifier.padding(start = 10.dp) else Modifier,
-                            )
-                        }
+                        Text(
+                            when {
+                                state.submitting -> "处理中…"
+                                state.documentKind == ImportDocumentKind.CharacterCard -> "导入角色卡"
+                                replacingWorldBook -> "替换世界书"
+                                worldBook -> "挂载世界书"
+                                state.packageFile -> "导入书卷包"
+                                state.autoDistill -> "导入并开始蒸馏"
+                                else -> "导入到书架"
+                            },
+                            style = COUITheme.textStyles.buttonM,
+                        )
                     }
                 }
             }
@@ -259,16 +259,21 @@ fun ImportBookScreen(
 
         val listState = rememberLazyListState()
         LaunchedEffect(state.documentKind, state.fileName) { listState.scrollToItem(0) }
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.couiPageScroll(scope).padding(horizontal = 20.dp).selectableGroup(),
-            contentPadding = scope.contentPadding,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+        CouiPageList(
+            scope = scope,
+            listState = listState,
+            modifier = Modifier.selectableGroup(),
+            verticalArrangement = Arrangement.spacedBy(AppDimens.itemSpacing),
         ) {
             val canChooseSource = !state.readingFile
             if (!hasDocument) {
-                item {
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                item(key = "source_category") {
+                    PreferenceCategory(title = "选择导入来源")
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AppDimens.screenPadding),
+                    ) {
                         CardListGroup {
                             item {
                                 ImportSourceRow("小说", "TXT / EPUB", COUIIcons.Notes, canChooseSource) {
@@ -304,20 +309,34 @@ fun ImportBookScreen(
                 }
             }
             if (state.readingFile) {
-                item {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                item(key = "reading_file") {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AppDimens.screenPadding),
                     ) {
-                        CircularProgressIndicator(size = 20.dp, strokeWidth = 2.dp)
-                        Text("正在读取文件…", style = COUITheme.textStyles.bodyM, color = COUITheme.colorScheme.labelSecondary)
+                        Row(
+                            modifier = Modifier.padding(AppDimens.cardPadding),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CircularProgressIndicator(size = 20.dp, strokeWidth = 2.dp)
+                            Text("正在读取文件…", style = COUITheme.textStyles.bodyM, color = COUITheme.colorScheme.labelSecondary)
+                        }
                     }
                 }
             }
             if (state.fileName.isNotBlank()) {
-                item {
-                    Card(modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp)) {
+                item(key = "file_summary") {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AppDimens.screenPadding),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(AppDimens.cardPadding),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
                             Text(state.fileName, style = COUITheme.textStyles.headlineXS)
                             Text(
                                 when (state.documentKind) {
@@ -334,9 +353,13 @@ fun ImportBookScreen(
                 }
             }
             if (state.documentKind == ImportDocumentKind.WorldBook && state.worldBookTargets.isNotEmpty()) {
-                item { Text("选择目标书卷", style = COUITheme.textStyles.bodyM) }
-                item {
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                item(key = "worldbook_targets") {
+                    PreferenceCategory(title = "选择目标书卷")
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AppDimens.screenPadding),
+                    ) {
                         CardListGroup {
                             state.worldBookTargets.forEach { run ->
                                 item(key = run.runId) {
@@ -353,103 +376,151 @@ fun ImportBookScreen(
                 }
             }
             if (needsPreview && !state.readingFile) {
-                item {
-                    SillyTavernPreview(state, viewModel::updateTestText, viewModel::refreshSillyTavernPreview)
+                item(key = "sillytavern_preview") {
+                    Column(modifier = Modifier.padding(horizontal = AppDimens.screenPadding)) {
+                        SillyTavernPreview(state, viewModel::updateTestText, viewModel::refreshSillyTavernPreview)
+                    }
                 }
             }
             if (state.documentKind == ImportDocumentKind.NovelText) {
                 if (state.autoDistill) {
-                    item {
-                        ModelConfigurationNotice(
-                            configured = state.modelConfigured,
-                            error = state.modelConfigurationError,
-                            onOpenSettings = onOpenSettings,
-                            onRetry = viewModel::refreshModelConfiguration,
-                        )
+                    item(key = "model_notice") {
+                        Column(modifier = Modifier.padding(horizontal = AppDimens.screenPadding)) {
+                            ModelConfigurationNotice(
+                                configured = state.modelConfigured,
+                                error = state.modelConfigurationError,
+                                onOpenSettings = onOpenSettings,
+                                onRetry = viewModel::refreshModelConfiguration,
+                            )
+                        }
                     }
                 }
-                item {
-                    SwitchPreference(
-                        title = "导入后立即蒸馏",
-                        summary = if (state.autoDistill) {
-                            "建立书卷后立即在后台处理，并显示进度通知。"
-                        } else {
-                            "先保存到书架，之后再从书卷详情开始蒸馏。"
-                        },
-                        checked = state.autoDistill,
-                        onCheckedChange = viewModel::updateAutoDistill,
-                        enabled = !state.submitting,
-                        insideMargin = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
-                    )
-                }
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        CouiTextField(
-                            value = state.characters,
-                            onValueChange = viewModel::updateCharacters,
-                            modifier = Modifier.fillMaxWidth(),
-                            label = "要蒸馏的人物（例如：林黛玉，贾宝玉）",
-                            minLines = 2,
-                        )
-                        Text(
-                            "可用逗号、分号或换行分隔；会记住到下次导入。",
-                            style = COUITheme.textStyles.bodyXS,
-                            color = COUITheme.colorScheme.labelSecondary,
-                        )
-                    }
-                }
-                item {
-                    SamplingPlanCard(
-                        state = state,
-                        onRetry = viewModel::refreshSamplingEstimate,
-                    )
-                }
-                item {
-                    Button(
-                        onClick = viewModel::toggleAdvancedSampling,
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = !state.submitting,
+                item(key = "distill_options") {
+                    PreferenceCategory(title = "蒸馏设置")
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AppDimens.screenPadding),
+                        verticalArrangement = Arrangement.spacedBy(AppDimens.itemSpacing),
                     ) {
-                        Text(
-                            if (state.advancedSamplingVisible) "收起高级取样" else "高级取样",
-                            style = COUITheme.textStyles.buttonM,
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            SwitchPreference(
+                                title = "导入后立即蒸馏",
+                                summary = if (state.autoDistill) {
+                                    "建立书卷后立即在后台处理，并显示进度通知。"
+                                } else {
+                                    "先保存到书架，之后再从书卷详情开始蒸馏。"
+                                },
+                                checked = state.autoDistill,
+                                onCheckedChange = viewModel::updateAutoDistill,
+                                enabled = !state.submitting,
+                                insideMargin = PaddingValues(horizontal = AppDimens.cardPadding, vertical = 14.dp),
+                            )
+                        }
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(AppDimens.cardPadding),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                CouiTextField(
+                                    value = state.characters,
+                                    onValueChange = viewModel::updateCharacters,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = "要蒸馏的人物（例如：林黛玉，贾宝玉）",
+                                    singleLine = false,
+                                    minLines = 2,
+                                )
+                                Text(
+                                    "可用逗号、分号或换行分隔；会记住到下次导入。",
+                                    style = COUITheme.textStyles.bodyXS,
+                                    color = COUITheme.colorScheme.labelSecondary,
+                                )
+                            }
+                        }
+                    }
+                }
+                item(key = "sampling_plan") {
+                    Column(modifier = Modifier.padding(horizontal = AppDimens.screenPadding)) {
+                        SamplingPlanCard(
+                            state = state,
+                            onRetry = viewModel::refreshSamplingEstimate,
                         )
                     }
                 }
-                if (state.advancedSamplingVisible) {
-                    item {
-                        CouiTextField(
-                            value = state.maxSentences,
-                            onValueChange = viewModel::updateMaxSentences,
-                            modifier = Modifier.fillMaxWidth(),
-                            label = "每批最多句数（20–300）",
-                            singleLine = true,
-                        )
-                    }
-                    item {
-                        CouiTextField(
-                            value = state.maxChars,
-                            onValueChange = viewModel::updateMaxChars,
-                            modifier = Modifier.fillMaxWidth(),
-                            label = "每批最多字符（2000–200000）",
-                            singleLine = true,
-                        )
+                item(key = "advanced_sampling") {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AppDimens.screenPadding),
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(AppDimens.cardPadding),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text("取样参数", style = COUITheme.textStyles.bodyL)
+                                    Text(
+                                        "默认由系统自动估算，必要时可手动微调。",
+                                        style = COUITheme.textStyles.bodyXS,
+                                        color = COUITheme.colorScheme.labelSecondary,
+                                    )
+                                }
+                                TextButton(
+                                    text = if (state.advancedSamplingVisible) "收起高级取样" else "高级取样",
+                                    onClick = viewModel::toggleAdvancedSampling,
+                                    enabled = !state.submitting,
+                                    minWidth = 0.dp,
+                                )
+                            }
+                            if (state.advancedSamplingVisible) {
+                                CouiTextField(
+                                    value = state.maxSentences,
+                                    onValueChange = viewModel::updateMaxSentences,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = "每批最多句数（20–300）",
+                                    singleLine = true,
+                                )
+                                CouiTextField(
+                                    value = state.maxChars,
+                                    onValueChange = viewModel::updateMaxChars,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = "每批最多字符（2000–200000）",
+                                    singleLine = true,
+                                )
+                            }
+                        }
                     }
                 }
-                item {
+                item(key = "distill_hint") {
                     Text(
                         if (state.autoDistill) {
                             "提交后会在后台蒸馏；可以离开详情页，进度会继续保存在手机中。"
                         } else {
                             "本次只建立书卷，不会立即调用模型。"
                         },
+                        modifier = Modifier.padding(horizontal = AppDimens.screenPadding),
                         style = COUITheme.textStyles.bodyXS,
                         color = COUITheme.colorScheme.labelSecondary,
                     )
                 }
             }
             if (!hasDocument && state.error.isNotBlank()) {
-                item { Text(state.error, style = COUITheme.textStyles.bodyM, color = COUITheme.colorScheme.error) }
+                item(key = "import_error") {
+                    CouiNoticeBanner(
+                        message = state.error,
+                        tone = CouiNoticeTone.Error,
+                        icon = COUIIcons.Report,
+                        modifier = Modifier.padding(horizontal = AppDimens.screenPadding),
+                    )
+                }
             }
         }
     }
@@ -486,52 +557,33 @@ private fun ModelConfigurationNotice(
     onRetry: () -> Unit,
 ) {
     when (configured) {
-        null -> Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
-            Text("正在检查模型配置…", style = COUITheme.textStyles.bodyM, color = COUITheme.colorScheme.labelSecondary)
-        }
-
-        true -> Text(
-            "模型已配置，可以在手机内开始蒸馏。",
-            style = COUITheme.textStyles.bodyXS,
-            color = COUITheme.colorScheme.primary,
-        )
-
-        false -> Card(
-            colors = CardDefaults.defaultColors(
-                color = COUITheme.colorScheme.secondaryContainer,
-                contentColor = COUITheme.colorScheme.labelPrimary,
-            ),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+        null -> Card(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.padding(AppDimens.cardPadding),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("开始蒸馏前需要配置模型", style = COUITheme.textStyles.bodyM, fontWeight = FontWeight.Medium)
-                Text(
-                    error.ifBlank { "书卷包可以直接恢复；TXT 或 EPUB 正文需要模型生成角色资料。" },
-                    style = COUITheme.textStyles.bodyXS,
-                    color = COUITheme.colorScheme.labelPrimary,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = onOpenSettings,
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                        minWidth = 0.dp,
-                    ) {
-                        Text("配置模型", style = COUITheme.textStyles.buttonM)
-                    }
-                    if (error.isNotBlank()) {
-                        Button(onClick = onRetry, minWidth = 0.dp) {
-                            Text("重新检查", style = COUITheme.textStyles.buttonM)
-                        }
-                    }
-                }
+                CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
+                Text("正在检查模型配置…", style = COUITheme.textStyles.bodyM, color = COUITheme.colorScheme.labelSecondary)
             }
         }
+
+        true -> CouiNoticeBanner(
+            message = "模型已配置，可以在手机内开始蒸馏。",
+            tone = CouiNoticeTone.Success,
+            icon = COUIIcons.Ok,
+        )
+
+        false -> CouiNoticeBanner(
+            title = "开始蒸馏前需要配置模型",
+            message = error.ifBlank { "书卷包可以直接恢复；TXT 或 EPUB 正文需要模型生成角色资料。" },
+            tone = CouiNoticeTone.Warning,
+            icon = COUIIcons.Info,
+            actionText = "配置模型",
+            onAction = onOpenSettings,
+            dismissText = if (error.isNotBlank()) "重新检查" else null,
+            onDismiss = if (error.isNotBlank()) onRetry else null,
+        )
     }
 }
 
@@ -541,18 +593,21 @@ private fun SamplingPlanCard(
     onRetry: () -> Unit,
 ) {
     when {
-        state.estimatingSampling -> Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
-            Text("正在估算本次蒸馏…", style = COUITheme.textStyles.bodyM, color = COUITheme.colorScheme.labelSecondary)
+        state.estimatingSampling -> Card(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.padding(AppDimens.cardPadding),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
+                Text("正在估算本次蒸馏…", style = COUITheme.textStyles.bodyM, color = COUITheme.colorScheme.labelSecondary)
+            }
         }
 
         state.samplingPlan != null -> state.samplingPlan.let { plan ->
             Card(modifier = Modifier.fillMaxWidth()) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier.padding(AppDimens.cardPadding),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text("本次蒸馏预估", style = COUITheme.textStyles.bodyM, fontWeight = FontWeight.Medium)
@@ -578,23 +633,13 @@ private fun SamplingPlanCard(
             }
         }
 
-        state.samplingEstimateError.isNotBlank() -> Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                state.samplingEstimateError,
-                modifier = Modifier.weight(1f),
-                style = COUITheme.textStyles.bodyXS,
-                color = COUITheme.colorScheme.error,
-            )
-            TextButton(
-                text = "重试",
-                onClick = onRetry,
-                minWidth = 0.dp,
-                textStyle = COUITheme.textStyles.bodyM,
-            )
-        }
+        state.samplingEstimateError.isNotBlank() -> CouiNoticeBanner(
+            message = state.samplingEstimateError,
+            tone = CouiNoticeTone.Error,
+            icon = COUIIcons.Report,
+            actionText = "重试",
+            onAction = onRetry,
+        )
     }
 }
 
