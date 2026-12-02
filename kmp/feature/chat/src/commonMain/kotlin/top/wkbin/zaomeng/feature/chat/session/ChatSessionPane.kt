@@ -117,11 +117,12 @@ internal fun ChatSessionPane(
     activeSessionId: String,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
+    paneWidth: androidx.compose.ui.unit.Dp = 280.dp,
 ) {
     val sorted = remember(sessions) {
         sessions.sortedByDescending { it.updatedAt }
     }
-    Row(modifier = modifier.width(280.dp).fillMaxHeight()) {
+    Row(modifier = modifier.width(paneWidth).fillMaxHeight()) {
         Surface(
             modifier = Modifier.weight(1f).fillMaxHeight(),
             color = COUITheme.colorScheme.backgroundWithCard,

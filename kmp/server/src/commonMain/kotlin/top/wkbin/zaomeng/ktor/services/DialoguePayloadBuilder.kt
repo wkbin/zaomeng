@@ -8,15 +8,24 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okio.ByteString.Companion.toByteString
 import okio.Path
 import top.wkbin.zaomeng.data.api.WorldBookMatchDto
 import top.wkbin.zaomeng.data.api.AuthorNoteDto
 import top.wkbin.zaomeng.data.api.CARD_CHARACTER_NOTE_LIMIT
+import top.wkbin.zaomeng.data.api.GroupActivationStrategy
+import top.wkbin.zaomeng.data.api.GroupChatSettingsDto
+import top.wkbin.zaomeng.data.api.SillyTavernMacroContext
+import top.wkbin.zaomeng.data.api.SillyTavernRegexPlacement
+import top.wkbin.zaomeng.data.api.SillyTavernRegexScriptDto
 import top.wkbin.zaomeng.data.api.WorldBookGenerationType
 import top.wkbin.zaomeng.data.api.WorldBookInjectionPosition
+import top.wkbin.zaomeng.data.api.applySillyTavernRegexScripts
+import top.wkbin.zaomeng.data.api.expandSillyTavernMacros
 import top.wkbin.zaomeng.data.api.referencedSillyTavernOutlets
 import okio.Path.Companion.toPath
 import top.wkbin.zaomeng.platform.parseYaml
@@ -48,6 +57,8 @@ class DialoguePayloadBuilder(
         val worldBookMatches: List<WorldBookMatchDto>,
         val originalSourceContext: Map<String, Any?>,
         val retrievedMemories: List<Map<String, Any?>>,
+        val regexScripts: List<SillyTavernRegexScriptDto> = emptyList(),
+        val cardTalkativeness: Map<String, Double> = emptyMap(),
     )
     /**
      * 进程级文件缓存按绝对路径索引，mtime 和可选文档版本用于判断是否失效。
@@ -56,6 +67,7 @@ class DialoguePayloadBuilder(
     private companion object {
         private data class CachedFile(val mtime: Long, val revision: String, val value: Any?)
         private const val MAX_CACHED_FILES = 64
+        private val groupSettingsJson = Json { ignoreUnknownKeys = true }
         private val fileCache = LinkedHashMap<String, CachedFile>()
         private val fileCacheLock = SimpleLock()
 
@@ -168,6 +180,11 @@ class DialoguePayloadBuilder(
         controlledCharacter: String,
         messageKind: String,
         responseLimit: Int,
+        groupSettings: GroupChatSettingsDto = GroupChatSettingsDto(),
+        talkativeness: Map<String, Double> = emptyMap(),
+        lastAiSpeaker: String? = null,
+        spokenSinceLastUser: Set<String> = emptySet(),
+        randomSeed: String? = null,
     ): Map<String, Any?> {
         val active = activeParticipants.map { it.trim() }.filter { it.isNotEmpty() }
         val speaker = inputSpeaker.trim()
@@ -184,59 +201,128 @@ class DialoguePayloadBuilder(
         val text = message.orEmpty()
         val directMentions = extractMentionTargets(eligible, text)
             .filter { controlled.isEmpty() || it != controlled }
+        val strategy = groupSettings.activationStrategy
+        val allowSelf = groupSettings.allowSelfResponses
 
-        fun score(name: String): List<Any> {
-            val row = byName[name] ?: emptyMap()
-            val mentioned = when {
-                name in directMentions -> 2
-                text.contains(name) -> 1
-                else -> 0
-            }
-            val silence = (row["turns_since_spoke"] as? Number)?.toInt() ?: 0
-            val spokenTurns = (row["spoken_turns"] as? Number)?.toInt() ?: 0
-            val controlledPenalty = if (isSceneKind && name == controlled) 1 else 0
-            return listOf(-mentioned, -silence, controlledPenalty, spokenTurns, name)
+        fun deterministicRoll(salt: String, name: String): Double {
+            val seed = randomSeed ?: return 0.5
+            val digest = "$seed\u0000$salt\u0000$name".encodeToByteArray().toByteString().sha256()
+            val bucket = (0..3).fold(0L) { value, offset -> (value shl 8) + (digest[offset].toInt() and 0xff) }
+            return bucket / 4_294_967_296.0
         }
 
-        // Python sorted(key=(-mentioned, -silence, controlled_penalty, spoken_turns, name)) 升序等价
-        val ordered = eligible.sortedWith(Comparator { a, b ->
-            val sa = score(a)
-            val sb = score(b)
-            for (i in 0..2) {
-                val cmp = (sa[i] as Int).compareTo(sb[i] as Int)
-                if (cmp != 0) return@Comparator cmp
+        fun effectiveTalkativeness(name: String): Double =
+            (talkativeness[name] ?: groupSettings.talkativeness[name] ?: GroupChatSettingsDto.TALKATIVENESS_DEFAULT)
+                .coerceIn(0.0, 1.0)
+
+        fun isSelfRepeatBlocked(name: String): Boolean =
+            !allowSelf && eligible.size > 1 && name == lastAiSpeaker && name !in directMentions
+
+        val ordered: List<String> = when (strategy) {
+            GroupActivationStrategy.List -> (directMentions + eligible).distinct()
+            GroupActivationStrategy.Pooled -> eligible.sortedWith(
+                compareBy<String>(
+                    { name -> if (name in directMentions) 0 else 1 },
+                    { name -> if (isSelfRepeatBlocked(name)) 1 else 0 },
+                    { name -> if (name !in spokenSinceLastUser) 0 else 1 },
+                    { name -> deterministicRoll("pooled", name) },
+                    { name -> name },
+                ),
+            )
+            GroupActivationStrategy.Manual -> if (directMentions.isNotEmpty()) {
+                (directMentions + eligible).distinct()
+            } else {
+                eligible.sortedBy { name -> deterministicRoll("manual", name) }
             }
-            val cmp3 = (sa[3] as Int).compareTo(sb[3] as Int)
-            if (cmp3 != 0) return@Comparator cmp3
-            (sa[4] as String).compareTo(sb[4] as String)
-        })
-        val limit = maxOf(1, minOf(responseLimit.takeIf { it > 0 } ?: 1, ordered.size.coerceAtLeast(1)))
-        val recommended = ordered.take(limit)
+            GroupActivationStrategy.Natural -> {
+                fun naturalScore(name: String): Int {
+                    val mentioned = when {
+                        name in directMentions -> 2
+                        text.contains(name) -> 1
+                        else -> 0
+                    }
+                    return -mentioned
+                }
+                eligible.sortedWith(
+                    compareBy<String>(
+                        ::naturalScore,
+                        { name -> if (isSelfRepeatBlocked(name)) 1 else 0 },
+                        { name ->
+                            val charTalk = effectiveTalkativeness(name)
+                            if (charTalk >= deterministicRoll("natural", name)) 0 else 1
+                        },
+                        { name -> -effectiveTalkativeness(name) },
+                        { name -> -(((byName[name] ?: emptyMap())["turns_since_spoke"] as? Number)?.toInt() ?: 0) },
+                        { name -> if (isSceneKind && name == controlled) 1 else 0 },
+                        { name -> ((byName[name] ?: emptyMap())["spoken_turns"] as? Number)?.toInt() ?: 0 },
+                        { name -> name },
+                    ),
+                )
+            }
+        }
+        val effectiveResponseLimit = if (strategy == GroupActivationStrategy.Manual) {
+            if (directMentions.isNotEmpty()) directMentions.size else 1
+        } else responseLimit
+        val limit = maxOf(1, minOf(effectiveResponseLimit.takeIf { it > 0 } ?: 1, ordered.size.coerceAtLeast(1)))
+        val recommended = when {
+            strategy == GroupActivationStrategy.Manual && directMentions.isNotEmpty() -> directMentions
+            strategy == GroupActivationStrategy.Manual -> ordered.take(1)
+            else -> ordered.take(limit)
+        }
         val silenceCandidates = ordered
             .filter { (((byName[it] ?: emptyMap())["turns_since_spoke"] as? Number)?.toInt() ?: 0) >= 2 }
             .take(limit)
-        val priorityCandidates = (directMentions + silenceCandidates).distinct().take(limit)
+        val priorityCandidates = when {
+            strategy == GroupActivationStrategy.Manual && directMentions.isNotEmpty() -> directMentions
+            strategy == GroupActivationStrategy.Pooled -> {
+                val unspoken = ordered.filter { it !in spokenSinceLastUser }
+                (directMentions + unspoken).distinct().take(limit)
+            }
+            else -> (directMentions + silenceCandidates).distinct().take(limit)
+        }
         val reasons = linkedMapOf<String, String>()
         for (name in ordered) {
             val row = byName[name] ?: emptyMap()
             val turnsSince = (row["turns_since_spoke"] as? Number)?.toInt() ?: 0
             reasons[name] = when {
                 name in directMentions -> "本轮被 @ 直接点名"
+                strategy == GroupActivationStrategy.List -> "按群成员列表顺位排班"
+                strategy == GroupActivationStrategy.Pooled && name !in spokenSinceLastUser -> "本轮用户发言后尚未参与"
+                strategy == GroupActivationStrategy.Manual -> "手动点名模式候补"
                 text.contains(name) -> "本轮被提及"
                 turnsSince >= 3 -> "已连续 $turnsSince 轮未发言"
                 turnsSince >= 2 -> "近期较少参与"
                 else -> "当前在场且适合回应"
             }
         }
-        val rule = (
-            if (directMentions.isNotEmpty()) {
-                "用户明确 @ 了 ${directMentions.joinToString(", ")}；这些在场角色必须在本轮直接回应，且优先于未被点名的角色。"
-            } else {
-                "优先让被点名、与当前行动直接相关或较久未发言的在场角色自然介入；"
-            }
-            ) + "不要为了平均分配而强迫无关角色说话。" +
+        val selfRule = if (allowSelf) {
+            "允许上一轮刚开口的角色在语境自然时继续连贯接话。"
+        } else {
             "同一角色不要连续发言：上一轮或本条回复中刚开口的角色，应让其他在场角色先接话；" +
-            "只有剧情明确需要独白或连续动作时才允许同一角色再次开口。"
+                "只有剧情明确需要独白或连续动作时才允许同一角色再次开口。"
+        }
+        val rule = when {
+            strategy == GroupActivationStrategy.Manual && directMentions.isNotEmpty() ->
+                "当前为手动点名模式：仅由本轮被 @ 点名的 ${directMentions.joinToString("、")} 回复，其余在场角色保持静默。"
+            strategy == GroupActivationStrategy.Manual ->
+                "当前为手动点名模式：未检测到 @ 点名，请仅由 1 位最贴合当前语境的在场角色简短接话。"
+            else -> buildString {
+                if (directMentions.isNotEmpty()) {
+                    append("用户明确 @ 了 ${directMentions.joinToString(", ")}；这些在场角色必须在本轮直接回应，且优先于未被点名的角色。")
+                } else {
+                    when (strategy) {
+                        GroupActivationStrategy.List ->
+                            append("当前为列表顺序调度，优先按成员顺序让在场角色依次回应：${ordered.joinToString("、")}；")
+                        GroupActivationStrategy.Pooled ->
+                            append("当前为池化轮转调度，优先让自上次用户输入后尚未开口的在场角色回应；")
+                        else ->
+                            append("优先让被点名、与当前行动直接相关或较久未发言的在场角色自然介入；")
+                    }
+                }
+                append("不要为了平均分配而强迫无关角色说话。")
+                append(selfRule)
+            }
+        }
         return mapOf(
             "order" to ordered,
             "recommended_speakers" to recommended,
@@ -244,6 +330,8 @@ class DialoguePayloadBuilder(
             "priority_candidates" to priorityCandidates,
             "reasons" to reasons,
             "response_limit" to limit,
+            "activation_strategy" to strategy.name.lowercase(),
+            "allow_self_responses" to allowSelf,
             "rule" to rule,
         )
     }
@@ -415,6 +503,10 @@ class DialoguePayloadBuilder(
                     ).trim(),
                     "depth_prompt_depth" to SillyTavernImport.characterNoteDepth(note),
                     "depth_prompt_role" to sillyTavernInjectionRole(note?.get("role")),
+                    "character_version" to (card.data["character_version"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty(),
+                    "creator_notes" to (card.data["creator_notes"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+                        .orEmpty()
+                        .ifBlank { (card.data["creatorcomment"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty() },
                 ))
             } else emptyMap()
         }
@@ -786,7 +878,10 @@ class DialoguePayloadBuilder(
         generationType: WorldBookGenerationType? = null,
     ): Map<String, Any?> {
         val participants = stringList(jsonValueToAny(session["participants"]))
-        val mutedCharacters = stringList(jsonValueToAny(session["muted_characters"]))
+        val groupSettings = (session["group_settings"] as? JsonObject)?.let { raw ->
+            runCatching { groupSettingsJson.decodeFromJsonElement<GroupChatSettingsDto>(raw) }.getOrNull()
+        } ?: GroupChatSettingsDto()
+        val mutedCharacters = (stringList(jsonValueToAny(session["muted_characters"])) + groupSettings.mutedCharacters).distinct()
         val unmutedParticipants = participants.filterNot { it in mutedCharacters }
         val mode = session["mode"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty().ifBlank { "observe" }
         val controlledCharacterName = if (mode == "act") {
@@ -958,6 +1053,13 @@ class DialoguePayloadBuilder(
                         user = (selfInsert["display_name"] as? String).orEmpty().ifBlank { speaker },
                     )
                 } else emptyMap()
+                val activeFilterNames = activeParticipants.ifEmpty { participants }.toSet()
+                val characterFilterContext = SillyTavernImport.WorldBookCharacterFilterContext(
+                    names = activeFilterNames,
+                    tags = card?.takeIf {
+                        (it.data["name"] as? JsonPrimitive)?.contentOrNull?.trim() in activeFilterNames
+                    }?.let { SillyTavernImport.cardMetadata(it).tags.toSet() }.orEmpty(),
+                )
                 val matches = SillyTavernImport.evaluateBooks(
                     embedded, standalone, scan,
                     availableSlots = DialoguePromptRules.WORLD_FACT_LIMIT - locked.size,
@@ -967,6 +1069,7 @@ class DialoguePayloadBuilder(
                     timing = worldBookTiming,
                     generationType = worldBookGenerationType,
                     scanContext = scanContext,
+                    characterContext = characterFilterContext,
                 ).filter { authorNote.enabled || it.position?.isAuthorNote != true }
                 val lore = matches.filterNot {
                     it.position == WorldBookInjectionPosition.Outlet || it.position?.isAuthorNote == true
@@ -975,6 +1078,7 @@ class DialoguePayloadBuilder(
                         "category" to "sillytavern_lore",
                         "summary" to it.excerpt,
                         "world_book_position" to it.position,
+                        "world_book_depth" to it.injectionDepth,
                         "ignore_budget" to it.ignoreBudget,
                     )
                 }
@@ -1002,6 +1106,14 @@ class DialoguePayloadBuilder(
                 )
             }
             val (worldFacts, worldBookMatches) = world.await()
+            val card = storedCard.await()
+            val cardName = (card?.data?.get("name") as? JsonPrimitive)?.contentOrNull?.trim()
+            val cardRegexScripts = card?.takeIf { cardName in participants }
+                ?.let { SillyTavernImport.cardRegexScripts(it.data) }.orEmpty()
+            val cardTalkativeness = card?.takeIf { cardName != null && cardName in participants }
+                ?.let { SillyTavernImport.cardTalkativeness(it.data) }
+                ?.let { value -> mapOf(cardName!! to value) }
+                .orEmpty()
             TurnContextSources(
                 personaContexts = persona.await(),
                 relationExcerpt = relation.await(),
@@ -1009,16 +1121,88 @@ class DialoguePayloadBuilder(
                 worldBookMatches = worldBookMatches,
                 originalSourceContext = original.await(),
                 retrievedMemories = memories.await(),
+                regexScripts = cardRegexScripts,
+                cardTalkativeness = cardTalkativeness,
             )
         }
         val cardPrompt = contextSources.personaContexts.firstNotNullOfOrNull { it["sillytavern_card"] } as? Map<*, *>
+        val macroUser = (selfInsert["display_name"] as? String)?.trim().orEmpty().ifBlank { speaker }
+        val macroCharacter = cardPrompt?.get("name")?.toString()?.trim().orEmpty()
+            .ifBlank { participants.singleOrNull() ?: allowedResponders.singleOrNull() ?: activeParticipants.singleOrNull().orEmpty() }
+        val macroContext = SillyTavernMacroContext(
+            character = macroCharacter,
+            user = macroUser,
+            persona = (selfInsert["scene_identity"] as? String).orEmpty()
+                .ifBlank { (selfInsert["core_identity"] as? String).orEmpty() },
+            description = cardPrompt?.get("description")?.toString().orEmpty(),
+            personality = cardPrompt?.get("personality")?.toString().orEmpty(),
+            scenario = cardPrompt?.get("scenario")?.toString().orEmpty(),
+            charVersion = cardPrompt?.get("character_version")?.toString().orEmpty(),
+            creatorNotes = cardPrompt?.get("creator_notes")?.toString().orEmpty(),
+            charDepthPrompt = cardPrompt?.get("depth_prompt")?.toString().orEmpty(),
+            group = participants.joinToString(", "),
+            groupNotMuted = unmutedParticipants.joinToString(", "),
+            notChar = if (participants.size <= 1) macroUser else {
+                (participants.filterNot { it == macroCharacter } + macroUser).distinct().joinToString(", ")
+            },
+            lastMessage = history.lastOrNull { !it["message"].isNullOrBlank() }?.get("message").orEmpty(),
+            lastUserMessage = history.lastOrNull {
+                it["role"] == "user" && !it["message"].isNullOrBlank()
+            }?.get("message").orEmpty(),
+            lastCharMessage = history.lastOrNull {
+                (it["role"] == "character" || it["role"] == "assistant") && !it["message"].isNullOrBlank()
+            }?.get("message").orEmpty(),
+            randomSeed = "$runId\u0000$sessionId\u0000$turnId",
+            pickSeed = "$runId\u0000$sessionId",
+        )
+        val cardRegexScripts = contextSources.regexScripts
+        val effectiveMessage = if (
+            countsCurrentInput &&
+            canonicalSpeakerOverride.isBlank() &&
+            normalizedMessageKind != "fourth_wall" &&
+            cardRegexScripts.isNotEmpty()
+        ) {
+            applySillyTavernRegexScripts(
+                rawString = message,
+                scripts = cardRegexScripts,
+                placement = SillyTavernRegexPlacement.USER_INPUT,
+                macroContext = macroContext,
+            )
+        } else message
+        fun formatLoreExcerpt(
+            raw: String,
+            position: WorldBookInjectionPosition?,
+            injectionDepth: Int?,
+        ): String {
+            val expanded = expandSillyTavernMacros(raw, macroContext)
+            if (cardRegexScripts.isEmpty()) return expanded
+            val loreDepth = if (position == WorldBookInjectionPosition.AtDepth) (injectionDepth ?: 4) else null
+            return applySillyTavernRegexScripts(
+                rawString = expanded,
+                scripts = cardRegexScripts,
+                placement = SillyTavernRegexPlacement.WORLD_INFO,
+                macroContext = macroContext,
+                isPrompt = true,
+                depth = loreDepth,
+            )
+        }
         val referencedOutlets = referencedSillyTavernOutlets(cardPrompt)
-        val injectedLore = contextSources.worldBookMatches.filter { match ->
+        val rawInjectedLore = contextSources.worldBookMatches.filter { match ->
             match.position != WorldBookInjectionPosition.Outlet || match.outletName?.let { it in referencedOutlets } == true
+        }
+        val injectedLore = rawInjectedLore.map { match ->
+            match.copy(excerpt = formatLoreExcerpt(match.excerpt, match.position, match.injectionDepth))
         }
         val personaContexts = contextSources.personaContexts.map { it - "sillytavern_card" }
         val relationExcerpt = contextSources.relationExcerpt
-        val worldFacts = contextSources.worldFacts
+        val worldFacts = contextSources.worldFacts.map { fact ->
+            if (fact["category"] == "sillytavern_lore") {
+                val summary = fact["summary"]?.toString().orEmpty()
+                val position = fact["world_book_position"] as? WorldBookInjectionPosition
+                val depth = (fact["world_book_depth"] as? Number)?.toInt()
+                fact + ("summary" to formatLoreExcerpt(summary, position, depth))
+            } else fact
+        }
         val knowledgeContext = loadKnowledgeContext(
             session = session,
             worldFacts = worldFacts.filter { it["world_book_position"] == null },
@@ -1041,10 +1225,14 @@ class DialoguePayloadBuilder(
         )
 
         val responseLimitHint = run {
-            var limit = if (normalizedMessageKind == "plot" || normalizedMessageKind == "fourth_wall") 3 else 2
-            val required = mentionTargets.size + (if (normalizedMessageKind == "plot") 1 else 0)
-            if (required > 0) limit = maxOf(limit, required)
-            limit
+            if (groupSettings.activationStrategy == GroupActivationStrategy.Manual && normalizedMessageKind == "dialogue") {
+                if (mentionTargets.isNotEmpty()) mentionTargets.size else 1
+            } else {
+                var limit = if (normalizedMessageKind == "plot" || normalizedMessageKind == "fourth_wall") 3 else 2
+                val required = mentionTargets.size + (if (normalizedMessageKind == "plot") 1 else 0)
+                if (required > 0) limit = maxOf(limit, required)
+                limit
+            }
         }
         val responseCountRule = when (normalizedMessageKind) {
             "plot" -> {
@@ -1102,15 +1290,35 @@ class DialoguePayloadBuilder(
 
         val completedTurns = loadCompletedTurnRecords(session)
         val speakerActivity = buildSpeakerActivity(participants, completedTurns)
+        val lastAiSpeaker = history.asReversed().firstOrNull { entry ->
+            entry["role"] in setOf("character", "assistant") && entry["speaker"].orEmpty().isNotBlank()
+        }?.get("speaker")?.trim()
+        val spokenSinceLastUser = buildSet {
+            for (entry in history.asReversed()) {
+                if (entry["role"] == "user") break
+                if (entry["role"] in setOf("character", "assistant")) {
+                    entry["speaker"]?.trim()?.takeIf(String::isNotBlank)?.let(::add)
+                }
+            }
+        }
+        val talkativeness = buildMap {
+            putAll(contextSources.cardTalkativeness)
+            putAll(groupSettings.talkativeness)
+        }
         val speakerPlan = buildSpeakerPlan(
             activity = speakerActivity,
             activeParticipants = activeParticipants,
-            message = message,
+            message = effectiveMessage,
             mode = mode,
             inputSpeaker = speaker,
             controlledCharacter = controlledCharacterName,
             messageKind = normalizedMessageKind,
             responseLimit = responseLimitHint,
+            groupSettings = groupSettings,
+            talkativeness = talkativeness,
+            lastAiSpeaker = lastAiSpeaker,
+            spokenSinceLastUser = spokenSinceLastUser,
+            randomSeed = "$runId\u0000$sessionId\u0000$turnId\u0000group",
         )
         val instructionsWithGroupChat = instructions.toMutableMap()
         instructionsWithGroupChat["group_chat_rule"] = speakerPlan["rule"]?.toString()?.trim().orEmpty()
@@ -1179,7 +1387,7 @@ class DialoguePayloadBuilder(
             "mode" to mode,
             "input" to mapOf(
                 "speaker" to speaker,
-                "message" to message,
+                "message" to effectiveMessage,
                 "message_kind" to normalizedMessageKind,
                 "participants" to participants,
                 "active_participants" to activeParticipants,
@@ -1196,12 +1404,14 @@ class DialoguePayloadBuilder(
             "scene_card" to sceneCard,
             "memory_context" to memoryContext,
             "world_book_matches" to injectedLore,
-            WorldBookTiming.DELTA to worldBookTiming.finish(injectedLore),
+            WorldBookTiming.DELTA to worldBookTiming.finish(rawInjectedLore),
             "original_source_context" to originalSourceContext,
             "knowledge_context" to knowledgeContext,
             "scene_progress" to sceneProgress,
             "persona_contexts" to personaContexts,
             "sillytavern_card" to cardPrompt,
+            "sillytavern_macro_context" to macroContext,
+            "sillytavern_regex_scripts" to cardRegexScripts,
             "author_note" to authorNote,
             "relation_context" to mapOf(
                 "graph" to jsonMap(runManifest["artifact_index"]?.jsonObject?.get("relation_graph")?.jsonObject),

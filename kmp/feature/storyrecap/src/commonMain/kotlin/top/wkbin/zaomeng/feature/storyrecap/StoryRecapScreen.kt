@@ -42,7 +42,10 @@ import io.github.suqi8.coui.kmp.icon.extended.Refresh
 import io.github.suqi8.coui.kmp.icon.extended.Report
 import io.github.suqi8.coui.kmp.icon.extended.Share
 import io.github.suqi8.coui.kmp.theme.COUITheme
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import org.koin.compose.koinInject
+import top.wkbin.zaomeng.data.ChapterRepository
 import top.wkbin.zaomeng.data.api.StoryCharacterArcDto
 import top.wkbin.zaomeng.data.api.StoryEventDto
 import top.wkbin.zaomeng.data.api.StoryQuoteDto
@@ -50,7 +53,6 @@ import top.wkbin.zaomeng.data.api.StoryRecapDto
 import top.wkbin.zaomeng.data.api.StoryRelationChangeDto
 import top.wkbin.zaomeng.platform.NovelConversionForeground
 import top.wkbin.zaomeng.platform.rememberNotificationPermissionRequester
-import top.wkbin.zaomeng.platform.rememberShareText
 import top.wkbin.zaomeng.ui.coui.CouiLoadingView
 import top.wkbin.zaomeng.ui.coui.CouiNoticeBanner
 import top.wkbin.zaomeng.ui.coui.CouiNoticeTone
@@ -71,26 +73,38 @@ fun StoryRecapScreen(
     var pendingNovelConversion by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
     val novelConversionForeground: NovelConversionForeground = koinInject()
+    val chapterRepository: ChapterRepository = koinInject()
+
+    fun triggerConversion(allowForegroundService: Boolean) {
+        if (allowForegroundService && novelConversionForeground.start(viewModel.runId, viewModel.sessionId, "")) {
+            novelConversionStarted = true
+            return
+        }
+        novelConversionStarted = true
+        coroutineScope.launch {
+            runCatching {
+                chapterRepository.convertSessionAsNovel(viewModel.runId, viewModel.sessionId, "")
+            }.onSuccess {
+                snackbarHostState.showSnackbar("已生成小说章节，可在书卷的「章节草稿与创作」中查看。")
+            }.onFailure { error ->
+                novelConversionStarted = false
+                snackbarHostState.showSnackbar(error.message ?: "生成小说章节失败。")
+            }
+        }
+    }
+
     val requestNotificationPermission = rememberNotificationPermissionRequester { granted ->
-        if (pendingNovelConversion && granted) {
-            novelConversionStarted = novelConversionForeground.start(
-                viewModel.runId,
-                viewModel.sessionId,
-                "",
-            )
+        if (pendingNovelConversion) {
+            triggerConversion(allowForegroundService = granted)
         }
         pendingNovelConversion = false
     }
-    val shareText = rememberShareText()
 
     fun startNovelConversion() {
         if (novelConversionForeground.hasNotificationPermission()) {
-            novelConversionStarted = novelConversionForeground.start(
-                viewModel.runId,
-                viewModel.sessionId,
-                "",
-            )
+            triggerConversion(allowForegroundService = true)
         } else {
             pendingNovelConversion = true
             requestNotificationPermission()

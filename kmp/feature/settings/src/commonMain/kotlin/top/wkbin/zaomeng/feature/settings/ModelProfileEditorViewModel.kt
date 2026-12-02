@@ -398,7 +398,8 @@ private fun ModelProfileEditorUiState.snapshot() = EditorSnapshot(
 
 private fun editorCatalogFor(provider: String, baseUrl: String, model: String): ModelCatalog? =
     modelCatalogs.firstOrNull { catalog ->
-        catalog.models.any { it.id == model } && catalog.provider == provider &&
+        catalog.id != "custom" &&
+            catalog.provider == provider &&
             catalog.baseUrl.trimEnd('/') == baseUrl.trimEnd('/')
     }
 

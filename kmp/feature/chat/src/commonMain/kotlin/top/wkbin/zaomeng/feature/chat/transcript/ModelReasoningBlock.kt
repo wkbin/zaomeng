@@ -51,6 +51,7 @@ import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.Surface
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.icon.COUIIcons
+import io.github.suqi8.coui.kmp.icon.extended.ExpandLess
 import io.github.suqi8.coui.kmp.icon.extended.ExpandMore
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -133,10 +134,10 @@ internal fun ModelReasoningBlock(text: String, streaming: Boolean) {
                     color = COUITheme.colorScheme.primaryText,
                     fontWeight = FontWeight.SemiBold,
                 )
-                if (!streaming && !expanded) {
+                if (!streaming) {
                     Icon(
-                        COUIIcons.ExpandMore,
-                        contentDescription = "展开模型推理",
+                        if (expanded) COUIIcons.ExpandLess else COUIIcons.ExpandMore,
+                        contentDescription = if (expanded) "收起模型推理" else "展开模型推理",
                         tint = COUITheme.colorScheme.primaryText,
                     )
                 }

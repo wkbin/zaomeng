@@ -2,6 +2,7 @@ package top.wkbin.zaomeng.feature.timeline
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -50,6 +51,7 @@ import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.Add
 import io.github.suqi8.coui.kmp.icon.extended.Delete
 import io.github.suqi8.coui.kmp.icon.extended.Edit
+import io.github.suqi8.coui.kmp.icon.extended.ExpandMore
 import io.github.suqi8.coui.kmp.icon.extended.Info
 import io.github.suqi8.coui.kmp.icon.extended.Lock
 import io.github.suqi8.coui.kmp.icon.extended.More
@@ -99,7 +101,7 @@ fun WorldTimelineScreen(
     var deletingFact by remember { mutableStateOf<WorldFactDto?>(null) }
 
     CouiPageScaffold(
-        title = "故事时间线",
+        title = "世界记忆与时间线",
         topBarStyle = CouiTopBarStyle.Small,
         onBack = onBack,
         wide = isWideWindow(),
@@ -393,7 +395,7 @@ private fun CharacterFilter(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Icon(COUIIcons.More, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(COUIIcons.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp))
         }
         OverlayListPopup(show = expanded, onDismissRequest = { expanded = false }) {
             ListPopupColumn {
@@ -733,23 +735,51 @@ private fun WorldFactEditorDialog(
                     label = "相关人物（用顿号分隔）",
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CouiTextField(
-                        value = timeHint,
-                        onValueChange = { timeHint = it },
-                        label = "时间",
-                        modifier = Modifier.weight(1f),
-                    )
-                    CouiTextField(
-                        value = location,
-                        onValueChange = { location = it },
-                        label = "地点",
-                        modifier = Modifier.weight(1f),
-                    )
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    if (maxWidth < 340.dp) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            CouiTextField(
+                                value = timeHint,
+                                onValueChange = { timeHint = it },
+                                label = "时间",
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            CouiTextField(
+                                value = location,
+                                onValueChange = { location = it },
+                                label = "地点",
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            CouiTextField(
+                                value = timeHint,
+                                onValueChange = { timeHint = it },
+                                label = "时间",
+                                modifier = Modifier.weight(1f),
+                            )
+                            CouiTextField(
+                                value = location,
+                                onValueChange = { location = it },
+                                label = "地点",
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
                 }
                 HorizontalDivider()
-                SettingSwitch("锁定事实", locked) { locked = it }
-                SettingSwitch("当前有效", active) { active = it }
+                SettingSwitch("锁定事实", locked) {
+                    locked = it
+                    if (it) active = true
+                }
+                SettingSwitch("当前有效", active) {
+                    active = it
+                    if (!it) locked = false
+                }
             }
         },
     )

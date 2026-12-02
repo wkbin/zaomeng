@@ -265,6 +265,7 @@ data class SillyTavernPreviewDto(
     @SerialName("has_avatar") val hasAvatar: Boolean = false,
     val greeting: String = "",
     @SerialName("alternate_greeting_count") val alternateGreetingCount: Int = 0,
+    @SerialName("regex_script_count") val regexScriptCount: Int = 0,
     @SerialName("mapped_fields") val mappedFields: List<String> = emptyList(),
     @SerialName("book_name") val bookName: String = "",
     @SerialName("entry_count") val entryCount: Int = 0,
@@ -342,6 +343,9 @@ data class ManagedWorldBookEntryDto(
     @SerialName("secondary_keywords") val secondaryKeywords: List<String>,
     val comment: String = "",
     val position: WorldBookInjectionPosition? = null,
+    @SerialName("insertion_order") val insertionOrder: Int = 0,
+    @SerialName("trigger_probability") val triggerProbability: Double? = null,
+    @SerialName("use_probability") val useProbability: Boolean = true,
     @SerialName("injection_depth") val injectionDepth: Int? = null,
     @SerialName("injection_role") val injectionRole: WorldBookInjectionRole? = null,
     @SerialName("outlet_name") val outletName: String? = null,
@@ -353,6 +357,14 @@ data class ManagedWorldBookEntryDto(
     @SerialName("has_unknown_triggers") val hasUnknownTriggers: Boolean = false,
     val matching: WorldBookKeywordMatching = WorldBookKeywordMatching(),
     @SerialName("ignore_budget") val ignoreBudget: Boolean = false,
+    @SerialName("character_filter") val characterFilter: WorldBookCharacterFilter? = null,
+)
+
+@Serializable
+data class WorldBookCharacterFilter(
+    @SerialName("is_exclude") val isExclude: Boolean = false,
+    val names: List<String> = emptyList(),
+    val tags: List<String> = emptyList(),
 )
 
 @Serializable
@@ -425,6 +437,9 @@ data class CreateWorldBookEntryRequest(
     @SerialName("secondary_keywords") val secondaryKeywords: List<String> = emptyList(),
     val constant: Boolean = false,
     val placement: WorldBookEntryPlacement? = null,
+    @SerialName("insertion_order") val insertionOrder: Int? = null,
+    @SerialName("trigger_probability") val triggerProbability: Double? = null,
+    @SerialName("use_probability") val useProbability: Boolean? = null,
     @SerialName("delay") val activationDelay: Int? = null,
     val sticky: Int? = null,
     val cooldown: Int? = null,
@@ -432,6 +447,7 @@ data class CreateWorldBookEntryRequest(
     val triggers: List<WorldBookGenerationType>? = null,
     val matching: WorldBookKeywordMatching? = null,
     @SerialName("ignore_budget") val ignoreBudget: Boolean? = null,
+    @SerialName("character_filter") val characterFilter: WorldBookCharacterFilter? = null,
 )
 
 @Serializable
@@ -443,6 +459,9 @@ data class EditWorldBookEntryRequest(
     @SerialName("secondary_keywords") val secondaryKeywords: List<String>? = null,
     val constant: Boolean? = null,
     val placement: WorldBookEntryPlacement? = null,
+    @SerialName("insertion_order") val insertionOrder: Int? = null,
+    @SerialName("trigger_probability") val triggerProbability: Double? = null,
+    @SerialName("use_probability") val useProbability: Boolean? = null,
     @SerialName("delay") val activationDelay: Int? = null,
     val sticky: Int? = null,
     val cooldown: Int? = null,
@@ -450,6 +469,7 @@ data class EditWorldBookEntryRequest(
     val triggers: List<WorldBookGenerationType>? = null,
     val matching: WorldBookKeywordMatching? = null,
     @SerialName("ignore_budget") val ignoreBudget: Boolean? = null,
+    @SerialName("character_filter") val characterFilter: WorldBookCharacterFilter? = null,
 )
 
 @Serializable
@@ -462,6 +482,7 @@ data class TestWorldBooksRequest(
     @SerialName("generation_type") val generationType: WorldBookGenerationType = WorldBookGenerationType.Normal,
     val history: List<String> = emptyList(),
     val context: WorldBookTestContext = WorldBookTestContext(),
+    @SerialName("active_characters") val activeCharacters: List<String>? = null,
 )
 
 @Serializable

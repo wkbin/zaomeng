@@ -17,6 +17,7 @@ import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.More
 import io.github.suqi8.coui.kmp.icon.extended.NotesFill
 import io.github.suqi8.coui.kmp.theme.COUITheme
+import top.wkbin.zaomeng.ui.coui.rememberWindowDimensions
 
 internal data class MainTab(val label: String, val icon: ImageVector)
 
@@ -29,14 +30,20 @@ internal val mainTabs = listOf(
 
 @Composable
 internal fun AppTopLevelRail(selectedIndex: Int, onSelect: (Int) -> Unit) {
+    val (_, windowHeight) = rememberWindowDimensions()
+    val compactHeight = windowHeight < 480.dp
     NavigationRail(
         modifier = Modifier.fillMaxHeight(),
-        header = {
-            Text(
-                text = "造梦",
-                style = COUITheme.textStyles.headlineXS.copy(fontWeight = FontWeight.SemiBold),
-                modifier = Modifier.padding(vertical = 16.dp),
-            )
+        header = if (compactHeight) {
+            null
+        } else {
+            {
+                Text(
+                    text = "造梦",
+                    style = COUITheme.textStyles.headlineXS.copy(fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier.padding(vertical = 16.dp),
+                )
+            }
         },
     ) {
         mainTabs.forEachIndexed { index, item ->

@@ -277,7 +277,7 @@ internal fun ChatComposer(
                                 DropdownImpl(
                                     text = option.label,
                                     optionSize = messageKindOptions.size,
-                                    isSelected = false,
+                                    isSelected = option.value == state.messageKind,
                                     index = index,
                                     onSelectedIndexChange = {
                                         messageKindMenuOpen = false
@@ -301,9 +301,14 @@ internal fun ChatComposer(
                             onOpenDirector()
                         },
                     )
+                    val pacingTag = when (state.pacing) {
+                        "brief" -> "简洁"
+                        "detailed" -> "细腻"
+                        else -> "适中"
+                    }
                     add(
                         DropdownItem(
-                            text = "回复节奏",
+                            text = "回复节奏 · $pacingTag",
                             enabled = inputEnabled,
                         ) to {
                             toolsOpen = false
@@ -437,7 +442,7 @@ internal fun ChatComposer(
                                 DropdownImpl(
                                     text = label,
                                     optionSize = 3,
-                                    isSelected = false,
+                                    isSelected = value == state.pacing,
                                     index = index,
                                     onSelectedIndexChange = {
                                         onPacingChange(value)

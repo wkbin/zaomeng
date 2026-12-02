@@ -156,6 +156,15 @@ fun CrossoverScreen(
                             .padding(horizontal = AppDimens.screenPadding),
                     )
                 }
+            } else if (state.runs.size < 2) {
+                item(key = "insufficient_runs") {
+                    CouiNoticeBanner(
+                        title = "暂时无法创建共演空间",
+                        message = "至少需要完成 2 本书的人物蒸馏，才能选择不同书卷的人物进行共演。",
+                        tone = CouiNoticeTone.Accent,
+                        modifier = Modifier.padding(horizontal = AppDimens.screenPadding),
+                    )
+                }
             }
             items(state.runs, key = { it.runId }) { run ->
                 Card(

@@ -300,7 +300,7 @@ fun ImportBookScreen(
                             }
                             item {
                                 ImportSourceRow(
-                                    "在线书卷包", "浏览并下载已蒸馏的书卷", COUIIcons.Download,
+                                    "在线书库", "浏览并下载已蒸馏的书卷", COUIIcons.Download,
                                     canChooseSource, onOpenOnlineLibrary,
                                 )
                             }

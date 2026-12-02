@@ -62,7 +62,7 @@ fun OnlineLibraryScreen(
         }
     }
     CouiPageScaffold(
-        title = "在线书卷包",
+        title = "在线书库",
         topBarStyle = CouiTopBarStyle.Small,
         onBack = if (showBackButton) onBack else null,
         wide = isWideWindow(),
@@ -95,7 +95,7 @@ fun OnlineLibraryScreen(
         } else {
             CouiPageGrid(
                 scope = scope,
-                columns = GridCells.Adaptive(minSize = 360.dp),
+                columns = GridCells.Adaptive(minSize = 300.dp),
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     CouiNoticeBanner(

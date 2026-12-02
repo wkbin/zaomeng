@@ -1,5 +1,6 @@
 package top.wkbin.zaomeng.feature.chat
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,10 +13,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.suqi8.coui.kmp.basic.HorizontalDivider
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.IconButton
 import io.github.suqi8.coui.kmp.basic.Surface
+import io.github.suqi8.coui.kmp.basic.TagView
+import io.github.suqi8.coui.kmp.basic.TagViewDefaults
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.HorizontalSplit
@@ -72,21 +74,29 @@ internal fun BranchGraphInsights(
     onOpenBranch: (String) -> Unit,
 ) {
     ToolSection("现有分支") {
-        nodes.forEachIndexed { index, node ->
+        nodes.forEach { node ->
             Surface(
                 onClick = { onOpenBranch(node.sessionId) },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = enabled && !node.isCurrent && node.sessionId.isNotBlank(),
                 shape = SquircleShape(COUIRoundCorner.Normal.S, COUIRoundCorner.Normal.Weight),
-                color = COUITheme.colorScheme.containerThemeHalftone,
+                color = if (node.isCurrent) {
+                    COUITheme.colorScheme.containerThemeHalftone
+                } else {
+                    COUITheme.colorScheme.surfaceWithCard
+                },
             ) {
                 Row(
-                    modifier = Modifier.padding(vertical = 8.dp, horizontal = 10.dp),
+                    modifier = Modifier.padding(vertical = 10.dp, horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(COUIIcons.HorizontalSplit, contentDescription = null)
-                    Spacer(Modifier.size(8.dp))
-                    Column(Modifier.weight(1f)) {
+                    Icon(
+                        COUIIcons.HorizontalSplit,
+                        contentDescription = null,
+                        tint = if (node.isCurrent) COUITheme.colorScheme.primary else COUITheme.colorScheme.labelSecondary,
+                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             node.label,
                             fontWeight = if (node.isCurrent) FontWeight.SemiBold else FontWeight.Medium,
@@ -101,17 +111,29 @@ internal fun BranchGraphInsights(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Text(
-                        when {
+                    TagView(
+                        text = when {
                             node.isCurrent -> "当前"
                             node.isMainline -> "主线"
                             else -> "打开"
                         },
-                        style = COUITheme.textStyles.description,
+                        colors = when {
+                            node.isCurrent -> TagViewDefaults.tagViewColors(
+                                containerColor = COUITheme.colorScheme.cardBackground,
+                                contentColor = COUITheme.colorScheme.primaryText,
+                            )
+                            node.isMainline -> TagViewDefaults.tagViewColors(
+                                containerColor = COUITheme.colorScheme.containerBlue,
+                                contentColor = COUITheme.colorScheme.blue,
+                            )
+                            else -> TagViewDefaults.tagViewColors(
+                                containerColor = COUITheme.colorScheme.cardBackground,
+                                contentColor = COUITheme.colorScheme.labelSecondary,
+                            )
+                        },
                     )
                 }
             }
-            if (index != nodes.lastIndex) HorizontalDivider()
         }
     }
 }

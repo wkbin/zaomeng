@@ -1,9 +1,10 @@
 package top.wkbin.zaomeng.feature.storyrecap
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,6 +44,7 @@ enum class RecapExportFormat(val label: String, val iconDesc: String) {
     QUICK_TEXT("💬 纯文本速览", "轻量短文本"),
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RecapExportDialog(
     recap: StoryRecapDto,
@@ -85,11 +87,10 @@ fun RecapExportDialog(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     RecapExportFormat.entries.forEach { format ->
                         Chip(
@@ -114,11 +115,11 @@ fun RecapExportDialog(
                         .fillMaxWidth()
                         .heightIn(max = 240.dp),
                     shape = SquircleShape(COUIRoundCorner.Normal.S, COUIRoundCorner.Normal.Weight),
-                    color = COUITheme.colorScheme.containerSolid.copy(alpha = 0.6f),
+                    color = COUITheme.colorScheme.surfaceWithCard,
                 ) {
                     Box(
                         modifier = Modifier
-                            .padding(10.dp)
+                            .padding(12.dp)
                             .verticalScroll(rememberScrollState()),
                     ) {
                         Text(
@@ -131,11 +132,12 @@ fun RecapExportDialog(
                     }
                 }
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                     horizontalArrangement = Arrangement.End,
                 ) {
                     TextButton(
                         text = "系统分享",
+                        minWidth = 0.dp,
                         onClick = { shareText(formattedContent) },
                     )
                 }

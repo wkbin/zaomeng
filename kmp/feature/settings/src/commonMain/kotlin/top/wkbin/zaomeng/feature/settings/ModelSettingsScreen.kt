@@ -2,6 +2,8 @@ package top.wkbin.zaomeng.feature.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,6 +40,7 @@ import io.github.suqi8.coui.kmp.basic.ButtonDefaults
 import io.github.suqi8.coui.kmp.basic.Card
 import io.github.suqi8.coui.kmp.basic.CardDefaults
 import io.github.suqi8.coui.kmp.basic.CardListGroup
+import io.github.suqi8.coui.kmp.basic.Chip
 import io.github.suqi8.coui.kmp.basic.CircularProgressIndicator
 import io.github.suqi8.coui.kmp.basic.EmptyState
 import io.github.suqi8.coui.kmp.basic.EmptyStateSizeType
@@ -61,6 +64,7 @@ import io.github.suqi8.coui.kmp.overlay.OverlayBottomSheet
 import io.github.suqi8.coui.kmp.preference.PreferenceCategory
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import top.wkbin.zaomeng.data.api.ModelProfileDto
+import top.wkbin.zaomeng.platform.PlatformBackHandler
 import top.wkbin.zaomeng.platform.ProviderLogoMark
 import top.wkbin.zaomeng.ui.coui.CouiAlertDialog
 import top.wkbin.zaomeng.ui.coui.CouiBottomBar
@@ -191,6 +195,7 @@ fun ModelProfileEditorScreen(
     fun requestBack() {
         if (state.isDirty && !state.saving && !state.deleting) showDiscardDialog = true else onBack()
     }
+    PlatformBackHandler(enabled = state.isDirty && !state.saving && !state.deleting, onBack = ::requestBack)
 
     CouiPageScaffold(
         title = if (state.isNew) "新增模型档案" else "编辑模型档案",
@@ -315,12 +320,31 @@ fun ModelProfileEditorScreen(
                                         }
                                     }
                                     if (catalog?.id == "custom" || catalog == null) {
-                                        EditorField(
-                                            value = state.provider,
-                                            onValueChange = viewModel::updateProvider,
-                                            label = "服务商类型",
-                                            placeholder = "openai-compatible / openai / anthropic / ollama",
-                                        )
+                                        @OptIn(ExperimentalLayoutApi::class)
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Text(
+                                                text = "接口协议",
+                                                style = COUITheme.textStyles.bodyS,
+                                                color = COUITheme.colorScheme.labelSecondary,
+                                            )
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                listOf(
+                                                    "openai-compatible" to "OpenAI 兼容",
+                                                    "openai" to "OpenAI",
+                                                    "anthropic" to "Anthropic",
+                                                    "ollama" to "Ollama",
+                                                ).forEach { (value, label) ->
+                                                    Chip(
+                                                        label = label,
+                                                        selected = state.provider == value,
+                                                        onClick = { viewModel.updateProvider(value) },
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
                                     EditorField(
                                         value = state.baseUrl,
@@ -999,7 +1023,8 @@ private fun ProgressIcon() = CircularProgressIndicator(
 
 private fun profileCatalogId(profile: ModelProfileDto): String =
     modelCatalogs.firstOrNull { catalog ->
-        catalog.models.any { it.id == profile.model } && catalog.provider == profile.provider &&
+        catalog.id != "custom" &&
+            catalog.provider == profile.provider &&
             catalog.baseUrl.trimEnd('/') == profile.baseUrl.trimEnd('/')
     }?.id.orEmpty()
 

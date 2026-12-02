@@ -23,6 +23,8 @@ import io.github.suqi8.coui.kmp.basic.Checkbox
 import io.github.suqi8.coui.kmp.basic.EmptyState
 import io.github.suqi8.coui.kmp.basic.EmptyStateSizeType
 import io.github.suqi8.coui.kmp.basic.Surface
+import io.github.suqi8.coui.kmp.basic.TagView
+import io.github.suqi8.coui.kmp.basic.TagViewDefaults
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.TextButton
 import io.github.suqi8.coui.kmp.layout.DialogButtonBar
@@ -87,6 +89,7 @@ fun PersonaEvolutionDialog(
                             )
                             TextButton(
                                 text = if (selectedIndices.size == proposal.changes.size) "取消全选" else "全选",
+                                minWidth = 0.dp,
                                 onClick = {
                                     if (selectedIndices.size == proposal.changes.size) {
                                         selectedIndices.clear()
@@ -121,10 +124,9 @@ fun PersonaEvolutionDialog(
                                     color = if (isSelected) {
                                         COUITheme.colorScheme.containerThemeHalftone
                                     } else {
-                                        COUITheme.colorScheme.containerSolid
+                                        COUITheme.colorScheme.surfaceWithCard
                                     },
                                     contentColor = COUITheme.colorScheme.labelPrimary,
-                                    shadowElevation = if (isSelected) 2.dp else 0.dp,
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(12.dp),
@@ -145,25 +147,28 @@ fun PersonaEvolutionDialog(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 Text(
                                                     text = change.fieldLabel.ifBlank { change.field },
+                                                    modifier = Modifier.weight(1f),
                                                     style = COUITheme.textStyles.headlineXS,
                                                     fontWeight = FontWeight.Bold,
                                                     color = COUITheme.colorScheme.labelPrimary,
                                                 )
                                                 val categoryTag = when (change.category) {
-                                                    "bond" -> "🔗 羁绊"
-                                                    "conflict" -> "🌱 心境"
-                                                    "quote" -> "💬 台词"
-                                                    else -> "🌟 成长"
+                                                    "bond" -> "羁绊"
+                                                    "conflict" -> "心境"
+                                                    "quote" -> "台词"
+                                                    else -> "成长"
                                                 }
-                                                Text(
+                                                TagView(
                                                     text = categoryTag,
-                                                    style = COUITheme.textStyles.description,
-                                                    color = COUITheme.colorScheme.primary,
+                                                    colors = TagViewDefaults.tagViewColors(
+                                                        containerColor = COUITheme.colorScheme.cardBackground,
+                                                        contentColor = COUITheme.colorScheme.primaryText,
+                                                    ),
                                                 )
                                             }
 
@@ -177,18 +182,23 @@ fun PersonaEvolutionDialog(
                                                 )
                                             }
 
-                                            Spacer(Modifier.height(4.dp))
+                                            Spacer(Modifier.height(6.dp))
                                             Surface(
+                                                modifier = Modifier.fillMaxWidth(),
                                                 shape = SquircleShape(COUIRoundCorner.Normal.XS, COUIRoundCorner.Normal.Weight),
-                                                color = COUITheme.colorScheme.containerThemeHalftone,
-                                                contentColor = COUITheme.colorScheme.primary,
+                                                color = if (isSelected) {
+                                                    COUITheme.colorScheme.cardBackground
+                                                } else {
+                                                    COUITheme.colorScheme.containerThemeHalftone
+                                                },
+                                                contentColor = COUITheme.colorScheme.primaryText,
                                             ) {
                                                 Text(
                                                     text = "演化为：${change.proposedValue}",
                                                     style = COUITheme.textStyles.bodyM,
                                                     fontWeight = FontWeight.Medium,
-                                                    color = COUITheme.colorScheme.primary,
-                                                    modifier = Modifier.padding(6.dp),
+                                                    color = COUITheme.colorScheme.primaryText,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                                                 )
                                             }
 

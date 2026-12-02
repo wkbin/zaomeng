@@ -270,7 +270,7 @@ fun SessionsScreen(
                                 if (!runId.isNullOrBlank()) {
                                     add(
                                         DropdownItem(
-                                            text = "导入聊天",
+                                            text = "导入 SillyTavern 聊天 (.jsonl)",
                                             enabled = canImportChat,
                                             onClick = {
                                                 showSessionActions = false
@@ -390,7 +390,7 @@ fun SessionsScreen(
                 dismissText = "取消",
                 onDismiss = { if (!deleting) pendingDeletion = null },
                 body = {
-                    Text("聊天记录会从这台手机上永久删除，人物资料和书卷不会受影响。")
+                    Text("聊天记录会从本机永久删除，人物资料和书卷不会受影响。")
                 },
             )
         }
@@ -432,7 +432,7 @@ fun SessionsScreen(
                 dismissText = "取消",
                 onDismiss = { pendingBatchDeletion = false },
                 body = {
-                    Text("这些聊天记录会从这台手机上永久删除，人物资料和书卷不会受影响。")
+                    Text("这些聊天记录会从本机永久删除，人物资料和书卷不会受影响。")
                 },
             )
         }
@@ -514,7 +514,7 @@ private fun SessionsContent(
 
     CouiPageGrid(
         scope = scope,
-        columns = GridCells.Adaptive(minSize = 360.dp),
+        columns = GridCells.Adaptive(minSize = 300.dp),
         modifier = modifier,
         bottomExtra = AppDimens.fabBottomClearance,
     ) {
@@ -652,7 +652,7 @@ private fun SessionListControls(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = if (visibleCount == totalCount) "$totalCount 个会话" else "找到 $visibleCount 个",
+            text = if (visibleCount == totalCount) "$totalCount 个会话" else "$visibleCount / $totalCount 个会话",
             modifier = Modifier.weight(1f),
             style = COUITheme.textStyles.bodyXS,
             color = COUITheme.colorScheme.labelSecondary,
@@ -747,7 +747,7 @@ private fun SessionCard(
                                         },
                                     ),
                                     DropdownItem(
-                                        text = "导出聊天记录",
+                                        text = "导出 SillyTavern 聊天 (.jsonl)",
                                         enabled = exportEnabled,
                                         onClick = {
                                             menuOpen = false

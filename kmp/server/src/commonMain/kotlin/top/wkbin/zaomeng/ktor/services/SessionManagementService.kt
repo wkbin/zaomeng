@@ -1,6 +1,7 @@
 package top.wkbin.zaomeng.ktor.services
 
 import top.wkbin.zaomeng.data.api.AuthorNoteDto
+import top.wkbin.zaomeng.data.api.GroupChatSettingsDto
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.encodeToString
@@ -154,7 +155,18 @@ class SessionManagementService(
             withContext(platformIoDispatcher) {
                 val card = readSillyTavernCard(runId)
                 val user = (selfProfile["display_name"] as? JsonPrimitive)?.contentOrNull.orEmpty().ifBlank { "你" }
-                card?.let { SillyTavernImport.greeting(it, character, user, cardGreetingIndex ?: 0) }.orEmpty()
+                val persona = (selfProfile["scene_identity"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+                    .ifBlank { (selfProfile["core_identity"] as? JsonPrimitive)?.contentOrNull.orEmpty() }
+                card?.let {
+                    SillyTavernImport.greeting(
+                        card = it,
+                        character = character,
+                        user = user,
+                        index = cardGreetingIndex ?: 0,
+                        persona = persona,
+                        pickSeed = runId,
+                    )
+                }.orEmpty()
             }
         }.orEmpty()
         require(cardGreetingIndex == null || greeting.isNotBlank()) { "所选角色卡开场不存在，请重新选择。" }
@@ -310,7 +322,7 @@ class SessionManagementService(
      */
     fun getDialogueSession(runId: String, sessionId: String): JsonObject {
         val session = storageService.getDialogueSession(runId, sessionId)
-        return session
+        return applyMarkdownDisplayRegexToSession(storageService, runId, session)
     }
 
     /** 轻量会话：只读取近期 manifest，不物化 archive。 */
@@ -345,7 +357,8 @@ class SessionManagementService(
             order = if (order == "desc") TranscriptOrder.DESC else TranscriptOrder.ASC,
             expectedRevision = expectedRevision,
         )
-        return toMessagesResponse(page)
+        val session = storageService.loadSessionManifest(runId, sessionId)
+        return applyMarkdownDisplayRegexToMessages(storageService, runId, session, toMessagesResponse(page))
     }
 
     /**
@@ -364,6 +377,40 @@ class SessionManagementService(
             JsonObject(manifest + ("author_note" to Json.encodeToJsonElement(AuthorNoteDto.serializer(), note)))
         }
         return note
+    }
+
+    /** 更新群聊发言调度与成员静音配置，并同步顶部 `muted_characters` 兼容字段。 */
+    fun updateGroupSettings(runId: String, sessionId: String, settings: GroupChatSettingsDto): GroupChatSettingsDto {
+        lateinit var normalized: GroupChatSettingsDto
+        storageService.updateSessionManifest(runId, sessionId) { current ->
+            val participants = (current["participants"] as? JsonArray).orEmpty()
+                .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }
+                .filter(String::isNotEmpty)
+            val participantLookup = participants.associateBy { it.lowercase() }
+            val muted = settings.mutedCharacters.asSequence()
+                .map(String::trim)
+                .filter(String::isNotEmpty)
+                .mapNotNull { participantLookup[it.lowercase()] }
+                .distinct()
+                .toList()
+            val talkativeness = buildMap {
+                settings.talkativeness.forEach { (rawName, value) ->
+                    require(value.isFinite() && value in 0.0..1.0) { "发言倾向须为 0 至 1 之间的数值。" }
+                    val canonical = participantLookup[rawName.trim().lowercase()] ?: return@forEach
+                    put(canonical, kotlin.math.round(value * 100.0) / 100.0)
+                }
+            }
+            normalized = settings.copy(
+                mutedCharacters = muted,
+                talkativeness = talkativeness,
+            )
+            JsonObject(
+                current +
+                    ("group_settings" to Json.encodeToJsonElement(GroupChatSettingsDto.serializer(), normalized)) +
+                    ("muted_characters" to JsonArray(muted.map(::JsonPrimitive))),
+            )
+        }
+        return normalized
     }
 
     fun updateDialogueSessionTitle(

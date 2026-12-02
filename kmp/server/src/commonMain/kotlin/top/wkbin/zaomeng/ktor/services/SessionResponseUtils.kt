@@ -15,8 +15,12 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import top.wkbin.zaomeng.data.api.AuthorNoteDto
 import top.wkbin.zaomeng.data.api.MessagesResponse
 import top.wkbin.zaomeng.data.api.OriginalKnowledgeEntryDto
+import top.wkbin.zaomeng.data.api.SillyTavernMacroContext
+import top.wkbin.zaomeng.data.api.SillyTavernRegexPlacement
+import top.wkbin.zaomeng.data.api.SillyTavernRegexScriptDto
 import top.wkbin.zaomeng.data.api.TranscriptItemDto
 import top.wkbin.zaomeng.data.api.WorldBookMatchDto
+import top.wkbin.zaomeng.data.api.applySillyTavernRegexScripts
 
 /** 会话响应统一带上 transcript_count（轻量/全量响应均携带）。 */
 fun withTranscriptCount(session: JsonObject): JsonObject = buildJsonObject {
@@ -117,6 +121,7 @@ fun toTranscriptItemDto(item: JsonObject, seq: Int = item["seq"]?.jsonPrimitive?
     sillyTavernSwipeCount = (item["sillytavern_swipe_count"] as? JsonPrimitive)?.intOrNull,
     speaker = item.stringValue("speaker"),
     message = item.stringValue("message"),
+    displayMessage = (item["display_message"] as? JsonPrimitive)?.contentOrNull,
     innerThought = item.stringValue("inner_thought"),
     role = item.stringValue("role"),
     turnId = item.stringValue("turn_id"),
@@ -135,3 +140,124 @@ private val sessionResponseJson = Json { ignoreUnknownKeys = true; isLenient = t
 
 private fun JsonObject.stringValue(key: String): String =
     this[key]?.jsonPrimitive?.contentOrNull.orEmpty()
+
+private fun StorageService.markdownRegexContext(
+    runId: String,
+    session: JsonObject,
+): Pair<List<SillyTavernRegexScriptDto>, SillyTavernMacroContext>? {
+    if (runId.isBlank()) return null
+    val cardFile = runCatching { getRunDirectory(runId) / SillyTavernImport.CARD_FILE }.getOrNull() ?: return null
+    val rawCard = readTextOrNull(cardFile) ?: return null
+    val card = runCatching { SillyTavernImport.parseCard(rawCard.encodeToByteArray(), stored = true) }.getOrNull() ?: return null
+    val scripts = SillyTavernImport.cardRegexScripts(card.data)
+    if (scripts.none { !it.disabled && it.markdownOnly }) return null
+    val participants = (session["participants"] as? JsonArray).orEmpty()
+        .mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim() }
+        .filter { it.isNotEmpty() }
+    val cardName = (card.data["name"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+    if (cardName.isNotEmpty() && participants.isNotEmpty() && cardName !in participants) return null
+    val selfProfile = session["self_profile"] as? JsonObject
+    val user = (selfProfile?.get("display_name") as? JsonPrimitive)?.contentOrNull?.trim().orEmpty().ifBlank { "你" }
+    val persona = (selfProfile?.get("scene_identity") as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+        .ifBlank { (selfProfile?.get("core_identity") as? JsonPrimitive)?.contentOrNull?.trim().orEmpty() }
+    val transcript = transcriptOf(session)
+    val base = SillyTavernImport.cardMacroContext(
+        data = card.data,
+        character = cardName.ifBlank { participants.singleOrNull().orEmpty() },
+        user = user,
+        persona = persona,
+        pickSeed = runId,
+    )
+    return scripts to base.copy(
+        group = participants.joinToString(", "),
+        groupNotMuted = participants.joinToString(", "),
+        lastMessage = transcript.lastOrNull { it.stringValue("message").isNotBlank() }?.stringValue("message").orEmpty(),
+        lastUserMessage = transcript.lastOrNull {
+            it.stringValue("role") == "user" && it.stringValue("message").isNotBlank()
+        }?.stringValue("message").orEmpty(),
+        lastCharMessage = transcript.lastOrNull {
+            (it.stringValue("role") == "character" || it.stringValue("role") == "assistant") &&
+                it.stringValue("message").isNotBlank()
+        }?.stringValue("message").orEmpty(),
+    )
+}
+
+private fun markdownPlacementForRole(role: String): Int? = when (role) {
+    "user" -> SillyTavernRegexPlacement.USER_INPUT
+    "character", "assistant" -> SillyTavernRegexPlacement.AI_OUTPUT
+    else -> null
+}
+
+fun applyMarkdownDisplayRegexToJsonList(
+    storageService: StorageService,
+    runId: String,
+    session: JsonObject,
+    items: List<JsonObject>,
+): List<JsonObject> {
+    if (items.isEmpty()) return items
+    val (scripts, macroContext) = storageService.markdownRegexContext(runId, session) ?: return items
+    val usablePositions = IntArray(items.size) { -1 }
+    var usableCount = 0
+    items.forEachIndexed { idx, item ->
+        if (markdownPlacementForRole(item.stringValue("role")) != null) {
+            usablePositions[idx] = usableCount++
+        }
+    }
+    return items.mapIndexed { idx, item ->
+        val placement = markdownPlacementForRole(item.stringValue("role")) ?: return@mapIndexed item
+        val raw = item.stringValue("message")
+        if (raw.isEmpty()) return@mapIndexed item
+        val depth = (usableCount - 1 - usablePositions[idx]).coerceAtLeast(0)
+        val formatted = applySillyTavernRegexScripts(
+            rawString = raw,
+            scripts = scripts,
+            placement = placement,
+            macroContext = macroContext,
+            isMarkdown = true,
+            depth = depth,
+        )
+        if (formatted == raw) item else JsonObject(item + ("display_message" to JsonPrimitive(formatted)))
+    }
+}
+
+fun applyMarkdownDisplayRegexToSession(
+    storageService: StorageService,
+    runId: String,
+    session: JsonObject,
+): JsonObject {
+    val transcript = session["transcript"] as? JsonArray ?: return session
+    val objects = transcript.mapNotNull { it as? JsonObject }
+    if (objects.size != transcript.size || objects.isEmpty()) return session
+    val formatted = applyMarkdownDisplayRegexToJsonList(storageService, runId, session, objects)
+    return if (formatted === objects || formatted == objects) session
+    else JsonObject(session + ("transcript" to JsonArray(formatted)))
+}
+
+fun applyMarkdownDisplayRegexToMessages(
+    storageService: StorageService,
+    runId: String,
+    session: JsonObject,
+    response: MessagesResponse,
+): MessagesResponse {
+    if (response.items.isEmpty()) return response
+    val (scripts, macroContext) = storageService.markdownRegexContext(runId, session) ?: return response
+    val updated = response.items.mapIndexed { index, item ->
+        val placement = markdownPlacementForRole(item.role) ?: return@mapIndexed item
+        if (item.message.isEmpty()) return@mapIndexed item
+        val depth = if (item.seq >= 0 && response.total > 0) {
+            (response.total - 1 - item.seq).coerceAtLeast(0)
+        } else {
+            index
+        }
+        val formatted = applySillyTavernRegexScripts(
+            rawString = item.message,
+            scripts = scripts,
+            placement = placement,
+            macroContext = macroContext,
+            isMarkdown = true,
+            depth = depth,
+        )
+        if (formatted == item.message) item else item.copy(displayMessage = formatted)
+    }
+    return response.copy(items = updated)
+}

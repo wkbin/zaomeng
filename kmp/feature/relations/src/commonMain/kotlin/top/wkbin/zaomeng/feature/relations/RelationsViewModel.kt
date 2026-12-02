@@ -86,10 +86,22 @@ class RelationsViewModel(
             mutableState.update { it.copy(savingPairKey = pairKey, error = "", message = "") }
             try {
                 val details = repository.updateRelation(runId, item)
-                mutableState.update {
-                    it.copy(
+                val savedItem = details.items.firstOrNull { it.pairKey == pairKey }
+                mutableState.update { current ->
+                    val mergedDetails = current.details?.let { existing ->
+                        if (savedItem != null) {
+                            details.copy(
+                                items = existing.items.map { existingItem ->
+                                    if (existingItem.pairKey == pairKey) savedItem else existingItem
+                                },
+                            )
+                        } else {
+                            details
+                        }
+                    } ?: details
+                    current.copy(
                         savingPairKey = "",
-                        details = details,
+                        details = mergedDetails,
                         message = "${item.characters.joinToString("、")}的关系已保存。",
                     )
                 }

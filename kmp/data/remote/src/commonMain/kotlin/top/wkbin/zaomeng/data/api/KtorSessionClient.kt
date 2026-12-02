@@ -173,6 +173,13 @@ class KtorSessionClient(
         http.client.put(url(endpoint, "/api/web/runs/$runId/dialogue/sessions/$sessionId/author-note")) { setBody(note) }
     }.body()
 
+    suspend fun updateGroupSettings(runId: String, sessionId: String, settings: GroupChatSettingsDto): GroupChatSettingsDto =
+        request { endpoint ->
+            http.client.put(url(endpoint, "/api/web/runs/$runId/dialogue/sessions/$sessionId/group-settings")) {
+                setBody(settings)
+            }
+        }.body()
+
     private suspend fun request(block: suspend (BackendEndpoint) -> HttpResponse): HttpResponse {
         val response = block(endpointProvider.requireKtorEndpoint())
         if (response.status.value !in 200..299) {

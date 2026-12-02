@@ -47,6 +47,15 @@ internal fun WorldBookTestDialog(viewModel: RunDetailViewModel, state: WorldBook
     var testGenerationType by rememberSaveable { mutableStateOf(WorldBookGenerationType.Normal) }
     val hasGenerationTriggers = books.any { book -> book.entries.any { it.triggers.isNotEmpty() || it.hasUnknownTriggers } }
     val hasActivationDelay = books.any { book -> book.entries.any { it.activationDelay > 0 } }
+    val hasCharacterFilters = books.any { book -> book.entries.any { it.characterFilter != null } }
+    var testActiveCharacters by rememberSaveable { mutableStateOf("") }
+    val parsedActiveCharacters = testActiveCharacters
+        .split(',', '，', '\n', '\r')
+        .map(String::trim)
+        .filter(String::isNotEmpty)
+        .distinct()
+    val invalidActiveCharacters = hasCharacterFilters &&
+        (parsedActiveCharacters.size > 64 || parsedActiveCharacters.any { it.length > 120 || it.any(Char::isISOControl) })
     val messageCount = if (hasActivationDelay) testMessageCount.toIntOrNull()?.takeIf { it > 0 } else 1
     val result = state.result
     if (result != null) {
@@ -90,6 +99,7 @@ internal fun WorldBookTestDialog(viewModel: RunDetailViewModel, state: WorldBook
                             "activation_delay" -> "未达到激活所需的消息数"
                             "group_suppressed" -> "同组竞争未选中"
                             "generation_type" -> "生成类型不符"
+                            "character_filtered" -> "不符合角色或标签过滤条件"
                             "probability" -> entry.triggerProbability?.let {
                                 "未通过 ${it.toString().removeSuffix(".0")}% 触发概率"
                             } ?: "未通过触发概率"
@@ -136,10 +146,19 @@ internal fun WorldBookTestDialog(viewModel: RunDetailViewModel, state: WorldBook
             if (count != null) {
                 val generationType = if (hasGenerationTriggers) testGenerationType else WorldBookGenerationType.Normal
                 val context = if (hasTestContext) WorldBookTestContext(testPersona, testScenario) else WorldBookTestContext()
-                viewModel.testWorldBooks(TestWorldBooksRequest(testText, count, generationType, testHistory, context))
+                viewModel.testWorldBooks(
+                    TestWorldBooksRequest(
+                        text = testText,
+                        messageCount = count,
+                        generationType = generationType,
+                        history = testHistory,
+                        context = context,
+                        activeCharacters = parsedActiveCharacters.takeIf { hasCharacterFilters && it.isNotEmpty() },
+                    ),
+                )
             }
         },
-        confirmEnabled = testText.isNotBlank() && messageCount != null && !state.busy && !invalidHistory,
+        confirmEnabled = testText.isNotBlank() && messageCount != null && !state.busy && !invalidHistory && !invalidActiveCharacters,
         dismissText = "取消",
         onDismiss = { if (!state.busy) onClose() },
         body = {
@@ -248,6 +267,27 @@ internal fun WorldBookTestDialog(viewModel: RunDetailViewModel, state: WorldBook
                         "模拟生成", testGenerationType, WorldBookGenerationType.entries, !state.busy,
                         WorldBookGenerationType::generationLabel,
                     ) { testGenerationType = it }
+                }
+                if (hasCharacterFilters) item {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        CouiTextField(
+                            value = testActiveCharacters,
+                            onValueChange = { testActiveCharacters = it },
+                            label = "模拟在场角色（可选）",
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = false,
+                            maxLines = 3,
+                            enabled = !state.busy,
+                            isError = invalidActiveCharacters,
+                        )
+                        Text(
+                            if (invalidActiveCharacters) "最多 64 个角色，每个须为单行且不超过 120 字符。"
+                            else "逗号或换行分隔，留空使用书卷角色；最多 64 个。",
+                            style = COUITheme.textStyles.bodyXS,
+                            color = if (invalidActiveCharacters) COUITheme.colorScheme.error
+                            else COUITheme.colorScheme.labelSecondary,
+                        )
+                    }
                 }
             }
         },

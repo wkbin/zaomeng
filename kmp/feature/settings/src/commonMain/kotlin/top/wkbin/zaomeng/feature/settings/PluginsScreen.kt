@@ -45,12 +45,12 @@ import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.TextButton
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.Add
+import io.github.suqi8.coui.kmp.icon.extended.Download
 import io.github.suqi8.coui.kmp.icon.extended.Info
 import io.github.suqi8.coui.kmp.icon.extended.Refresh
 import io.github.suqi8.coui.kmp.icon.extended.Remove
 import io.github.suqi8.coui.kmp.icon.extended.Report
 import io.github.suqi8.coui.kmp.icon.extended.Tasks
-import io.github.suqi8.coui.kmp.icon.extended.Update
 import io.github.suqi8.coui.kmp.preference.SwitchPreference
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import kotlinx.coroutines.launch
@@ -79,11 +79,9 @@ fun PluginsScreen(
     viewModel: PluginsViewModel = koinViewModel(),
     filesDir: Path,
     onBack: () -> Unit,
-    onOpenBuilder: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    var sourceChooserOpen by remember { mutableStateOf(false) }
     var uninstallTarget by remember { mutableStateOf<PluginDto?>(null) }
     val zipPicker = rememberZipFilePicker(filesDir) { filename, bytes ->
         scope.launch {
@@ -99,17 +97,14 @@ fun PluginsScreen(
         onBack = onBack,
         wide = isWideWindow(),
         actions = {
-            IconButton(onClick = onOpenBuilder) {
-                Icon(COUIIcons.Add, contentDescription = "制作插件")
-            }
             IconButton(
-                onClick = { sourceChooserOpen = true },
+                onClick = zipPicker,
                 enabled = !state.packageBusy && state.busyPluginId.isBlank(),
             ) {
                 if (state.packageBusy) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), size = 20.dp, strokeWidth = 2.dp)
                 } else {
-                    Icon(COUIIcons.Update, contentDescription = "安装第三方插件包")
+                    Icon(COUIIcons.Download, contentDescription = "安装第三方插件包")
                 }
             }
             IconButton(
@@ -132,16 +127,14 @@ fun PluginsScreen(
 
             else -> CouiPageGrid(
                 scope = pageScope,
-                columns = GridCells.Adaptive(minSize = 360.dp),
+                columns = GridCells.Adaptive(minSize = 300.dp),
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     CouiNoticeBanner(
                         title = "扩展造梦能力",
-                        message = "官方插件和 Plugin API 2 声明式插件都由 Kotlin 宿主安全执行。你也可以在插件工坊里只写自然语言提示词，制作并导出自己的插件。",
+                        message = "官方插件与声明式扩展插件均在沙盒内安全运行，可按需开启或从右上角导入 ZIP 插件包。",
                         tone = CouiNoticeTone.Accent,
                         icon = COUIIcons.Tasks,
-                        actionText = "制作插件",
-                        onAction = onOpenBuilder,
                     )
                 }
                 if (state.error.isNotBlank()) {
@@ -166,9 +159,9 @@ fun PluginsScreen(
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         EmptyState(
                             title = "当前没有发现插件",
-                            subtitle = "可以从 ZIP 安装，或打开插件工坊制作一个。",
-                            actionText = "打开插件工坊",
-                            onActionClick = onOpenBuilder,
+                            subtitle = "可以从本机导入第三方 ZIP 插件包。",
+                            actionText = "导入 ZIP 插件",
+                            onActionClick = zipPicker,
                             sizeType = EmptyStateSizeType.Small,
                             modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
                         )
@@ -187,28 +180,6 @@ fun PluginsScreen(
                     }
                 }
             }
-        }
-
-        if (sourceChooserOpen) {
-            CouiAlertDialog(
-                onDismissRequest = { sourceChooserOpen = false },
-                title = "安装第三方插件包",
-                confirmText = "选择 ZIP",
-                onConfirm = {
-                    sourceChooserOpen = false
-                    zipPicker()
-                },
-                dismissText = "取消",
-                onDismiss = { sourceChooserOpen = false },
-                // TODO: 目录安装（SAF tree -> zip）跨平台化后恢复
-                body = {
-                    Text(
-                        "选择一个 ZIP 插件包。Plugin API 2 声明式插件可以在确认权限后安全运行；包内任意代码不会被执行。",
-                        style = COUITheme.textStyles.bodyM,
-                        color = COUITheme.colorScheme.labelSecondary,
-                    )
-                },
-            )
         }
 
         state.packageInspection?.let { inspection ->
@@ -233,7 +204,7 @@ fun PluginsScreen(
                 onDismiss = { uninstallTarget = null },
                 body = {
                     Text(
-                        "插件文件会移到应用的可恢复目录；该插件随后将不再出现在列表中。",
+                        "卸载后该插件将从本机移除，不再出现在列表中。",
                         style = COUITheme.textStyles.bodyM,
                         color = COUITheme.colorScheme.labelSecondary,
                     )

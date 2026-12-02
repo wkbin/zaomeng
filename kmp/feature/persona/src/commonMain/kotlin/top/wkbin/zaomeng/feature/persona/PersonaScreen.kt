@@ -65,6 +65,7 @@ import top.wkbin.zaomeng.data.api.PersonaQualityReportDto
 import top.wkbin.zaomeng.data.api.PersonaRepairChangeDto
 import top.wkbin.zaomeng.data.api.PersonaRepairProposalDto
 import org.koin.compose.viewmodel.koinViewModel
+import top.wkbin.zaomeng.platform.PlatformBackHandler
 import top.wkbin.zaomeng.platform.PlatformTts
 import top.wkbin.zaomeng.platform.rememberPlatformTts
 import top.wkbin.zaomeng.ui.coui.CouiAlertDialog
@@ -147,11 +148,36 @@ fun PersonaContent(
 ) {
     val expandedGroups = remember {
         mutableStateMapOf<String, Boolean>().apply {
-            PERSONA_FIELD_GROUPS.forEach { group -> put(group.key, false) }
+            PERSONA_FIELD_GROUPS.forEach { group -> put(group.key, group.key == "identity") }
         }
     }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
+    var confirmDiscard by rememberSaveable { mutableStateOf(false) }
     val tts = rememberPlatformTts()
+    val requestBack: () -> Unit = {
+        if (state.hasUnsavedChanges && !state.isSaving) {
+            confirmDiscard = true
+        } else {
+            onBack()
+        }
+    }
+    PlatformBackHandler(enabled = state.hasUnsavedChanges && !state.isSaving, onBack = requestBack)
+    if (confirmDiscard) {
+        CouiAlertDialog(
+            onDismissRequest = { confirmDiscard = false },
+            title = "放弃未保存的修改？",
+            confirmText = "放弃修改",
+            onConfirm = {
+                confirmDiscard = false
+                onBack()
+            },
+            dismissText = "继续编辑",
+            onDismiss = { confirmDiscard = false },
+            body = {
+                Text("当前人物资料还有尚未保存的修改，直接返回会丢失这些内容。")
+            },
+        )
+    }
 
     CouiPageScaffold(
         modifier = modifier.fillMaxSize(),
@@ -159,7 +185,7 @@ fun PersonaContent(
         topBarStyle = CouiTopBarStyle.Small,
         contentTopSpacing = 8.dp,
         subtitle = if (state.hasUnsavedChanges) "有尚未保存的修改" else "",
-        onBack = onBack,
+        onBack = requestBack,
         wide = isWideWindow(),
         snackbarHostState = snackbarHostState,
         actions = {
@@ -170,7 +196,8 @@ fun PersonaContent(
                 ) {
                     if (state.isGeneratingEvolution) {
                         CircularProgressIndicator(
-                            Modifier.size(20.dp),
+                            modifier = Modifier.size(20.dp),
+                            size = 20.dp,
                             strokeWidth = 2.dp,
                         )
                     } else {
@@ -499,7 +526,11 @@ private fun QualityCard(report: PersonaQualityReportDto?, error: String) {
                 else -> {
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            size = 18.dp,
+                            strokeWidth = 2.dp,
+                        )
                         Text(
                             text = "正在生成质量报告…",
                             modifier = Modifier.padding(start = 10.dp),
@@ -780,17 +811,13 @@ private fun PersonaFieldEditor(
                         fontWeight = FontWeight.SemiBold,
                         color = COUITheme.colorScheme.labelPrimary,
                     )
-                    Text(
-                        text = spec.key,
-                        style = COUITheme.textStyles.description,
-                        color = COUITheme.colorScheme.labelSecondary,
-                    )
                 }
                 if (spec.supportsSuggestion) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (suggesting) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
+                                size = 16.dp,
                                 strokeWidth = 2.dp,
                             )
                         } else {
@@ -819,7 +846,7 @@ private fun PersonaFieldEditor(
                 modifier = Modifier.fillMaxWidth(),
                 enabled = enabled,
                 label = "填写可直接约束人物表现的具体描述",
-                backgroundMode = TextFieldMode.Rectangle,
+                backgroundMode = TextFieldMode.Line,
                 minLines = 2,
                 maxLines = 8,
                 isError = feedback?.kind == PersonaFeedbackKind.Error ||
@@ -895,6 +922,7 @@ private fun SaveBar(
             if (isSaving) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(18.dp),
+                    size = 18.dp,
                     strokeWidth = 2.dp,
                     colors = ProgressIndicatorDefaults.loadingViewColors(
                         foregroundColor = COUITheme.colorScheme.onPrimary,

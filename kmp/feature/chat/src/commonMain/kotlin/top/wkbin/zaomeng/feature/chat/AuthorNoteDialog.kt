@@ -3,8 +3,9 @@ package top.wkbin.zaomeng.feature.chat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
@@ -36,6 +37,7 @@ import top.wkbin.zaomeng.data.api.WorldBookInjectionRole
 import top.wkbin.zaomeng.ui.coui.CouiAlertDialog
 import top.wkbin.zaomeng.ui.coui.CouiTextField
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AuthorNoteDialog(
     current: AuthorNoteDto,
@@ -126,8 +128,12 @@ internal fun AuthorNoteDialog(
                         color = COUITheme.colorScheme.error,
                     )
                 }
-                Column {
-                    Text("注入位置", style = COUITheme.textStyles.buttonM)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "注入位置",
+                        style = COUITheme.textStyles.bodyXS,
+                        color = COUITheme.colorScheme.labelSecondary,
+                    )
                     Box {
                         Button(
                             onClick = { positionMenuVisible = true },
@@ -179,9 +185,16 @@ internal fun AuthorNoteDialog(
                             COUITheme.colorScheme.labelSecondary
                         },
                     )
-                    Column {
-                        Text("注入角色", style = COUITheme.textStyles.buttonM)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            "注入角色",
+                            style = COUITheme.textStyles.bodyXS,
+                            color = COUITheme.colorScheme.labelSecondary,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             WorldBookInjectionRole.entries.forEach { option ->
                                 val label = when (option) {
                                     WorldBookInjectionRole.System -> "系统"

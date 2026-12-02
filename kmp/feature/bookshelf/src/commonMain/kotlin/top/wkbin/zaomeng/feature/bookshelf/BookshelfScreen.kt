@@ -119,13 +119,13 @@ fun BookshelfScreen(
                 when (val backendState = state.backendState) {
                     BackendState.Idle -> CouiLoadingView(
                         message = "正在准备本地故事工坊…",
-                        subtitle = "首次启动需要准备本地 Ktor 服务",
+                        subtitle = "首次启动需要初始化本地运行环境",
                         modifier = Modifier.padding(scope.contentPadding),
                     )
 
                     is BackendState.Starting -> CouiLoadingView(
                         message = backendState.message,
-                        subtitle = "首次启动需要准备本地 Ktor 服务",
+                        subtitle = "首次启动需要初始化本地运行环境",
                         modifier = Modifier.padding(scope.contentPadding),
                     )
 
@@ -178,7 +178,7 @@ private fun ReadyBookshelf(
 
     CouiPageGrid(
         scope = scope,
-        columns = GridCells.Adaptive(minSize = 320.dp),
+        columns = GridCells.Adaptive(minSize = 300.dp),
         bottomExtra = AppDimens.fabBottomClearance,
     ) {
         val activeRuns = state.runs.filter { it.status == "running" }
@@ -457,7 +457,7 @@ private fun RunCard(run: RunManifestDto, onClick: () -> Unit) {
                     style = COUITheme.textStyles.buttonS,
                     color = COUITheme.colorScheme.primary,
                 )
-                run.novelSources.firstOrNull()?.charCount?.takeIf { it > 0 }?.let { count ->
+                run.novelSources.lastOrNull()?.charCount?.takeIf { it > 0 }?.let { count ->
                     Text(
                         text = "${count.formatCount()} 字",
                         style = COUITheme.textStyles.bodyXS,
@@ -519,7 +519,7 @@ private fun statusLabel(status: String): String = when (status) {
 
 private fun statusDescription(status: String): String = when (status) {
     "ready" -> "人物资料已经可以校对，也可以开始新的会话。"
-    "running" -> "人物和关系正在这台手机上逐步整理。"
+    "running" -> "人物和关系正在本机逐步整理。"
     "draft" -> "正文已经导入，可以打开书卷开始蒸馏。"
     "failed" -> "这次处理没有完成，可以打开书卷查看详情。"
     "stopped" -> "蒸馏已经停止，已有结果仍会保留。"

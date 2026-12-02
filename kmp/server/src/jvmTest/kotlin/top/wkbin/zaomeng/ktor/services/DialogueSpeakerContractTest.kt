@@ -7,9 +7,12 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.coroutines.runBlocking
 import okio.Path.Companion.toPath
+import top.wkbin.zaomeng.data.api.GroupActivationStrategy
+import top.wkbin.zaomeng.data.api.GroupChatSettingsDto
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -212,6 +215,105 @@ class DialogueSpeakerContractTest {
                     ?.let { it as JsonArray }
                     ?.map { it.toString() },
             )
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `group chat scheduling supports list pooled manual natural self response talkativeness and mutes`() = runBlocking {
+        val directory = createTempDirectory("group-chat-scheduling")
+        try {
+            val storage = StorageService(directory.toString().toPath())
+            val runId = "run-group"
+            storage.writeRunManifest(runId, buildJsonObject {
+                put("run_id", runId)
+                put("artifact_index", buildJsonObject {
+                    put("characters", buildJsonArray {
+                        add(buildJsonObject { put("name", "甲") })
+                        add(buildJsonObject { put("name", "乙") })
+                        add(buildJsonObject { put("name", "丙") })
+                    })
+                })
+            })
+            val card = """{"spec":"chara_card_v2","data":{"name":"乙","extensions":{"talkativeness":0.95}}}"""
+            storage.writeTextAtomically(storage.getRunDirectory(runId) / SillyTavernImport.CARD_FILE, card)
+            val sessions = SessionManagementService(storage, DialogueService(storage))
+            val created = sessions.createDialogueSession(
+                runId = runId,
+                mode = "observe",
+                participants = listOf("甲", "乙", "丙"),
+            )
+            val sessionId = created["session_id"].let { (it as JsonPrimitive).content }
+            val builder = DialoguePayloadBuilder(storage)
+
+            // Record turn history: user -> character "甲" spoke last
+            storage.updateSessionManifest(runId, sessionId) { current ->
+                buildJsonObject {
+                    current.forEach { (k, v) -> put(k, v) }
+                    put("transcript", buildJsonArray {
+                        add(buildJsonObject { put("speaker", "User"); put("message", "大家好"); put("role", "user") })
+                        add(buildJsonObject { put("speaker", "甲"); put("message", "先看看情况"); put("role", "character") })
+                    })
+                }
+            }
+            val manifest = storage.readRunManifest(runId)!!
+
+            // 1. Natural with allowSelfResponses=false puts 甲 after others and picks up 乙's card talkativeness (0.95)
+            val naturalPayload = builder.buildTurnPayload(manifest, storage.loadSessionManifest(runId, sessionId), "t1", "继续")
+            val naturalPlan = naturalPayload["speaker_plan"] as Map<*, *>
+            val naturalOrder = naturalPlan["order"] as List<*>
+            assertEquals("甲", naturalOrder.last())
+            assertEquals("乙", naturalOrder.first())
+
+            // 2. List strategy preserves configured participant order and filters muted members
+            val listSaved = sessions.updateGroupSettings(
+                runId,
+                sessionId,
+                GroupChatSettingsDto(
+                    activationStrategy = GroupActivationStrategy.List,
+                    mutedCharacters = listOf("丙", "不存在的人"),
+                    talkativeness = mapOf("甲" to 0.8),
+                ),
+            )
+            assertEquals(listOf("丙"), listSaved.mutedCharacters)
+            assertEquals(listOf("丙"), storage.loadSessionManifest(runId, sessionId)["muted_characters"]?.let {
+                (it as JsonArray).map { el -> (el as JsonPrimitive).content }
+            })
+            val listPayload = builder.buildTurnPayload(manifest, storage.loadSessionManifest(runId, sessionId), "t2", "说吧")
+            val listPlan = listPayload["speaker_plan"] as Map<*, *>
+            assertEquals(listOf("甲", "乙"), listPlan["order"])
+            assertEquals("list", listPlan["activation_strategy"])
+
+            // 3. Pooled strategy puts characters who have not spoken since the last user input ahead of 甲
+            sessions.updateGroupSettings(
+                runId,
+                sessionId,
+                GroupChatSettingsDto(activationStrategy = GroupActivationStrategy.Pooled, allowSelfResponses = false),
+            )
+            val pooledPayload = builder.buildTurnPayload(manifest, storage.loadSessionManifest(runId, sessionId), "t3", "还有谁")
+            val pooledPlan = pooledPayload["speaker_plan"] as Map<*, *>
+            val pooledOrder = pooledPlan["order"] as List<*>
+            assertEquals("甲", pooledOrder.last())
+            assertTrue(setOf("乙", "丙") == pooledOrder.take(2).toSet())
+
+            // 4. Manual strategy restricts recommended speaker to @-mentioned target
+            sessions.updateGroupSettings(
+                runId,
+                sessionId,
+                GroupChatSettingsDto(activationStrategy = GroupActivationStrategy.Manual, allowSelfResponses = true),
+            )
+            val manualMentionPayload = builder.buildTurnPayload(manifest, storage.loadSessionManifest(runId, sessionId), "t4", "@丙 你怎么看")
+            val manualPlan = manualMentionPayload["speaker_plan"] as Map<*, *>
+            assertEquals(listOf("丙"), manualPlan["recommended_speakers"])
+            assertEquals(1, manualPlan["response_limit"])
+            assertEquals(true, manualPlan["allow_self_responses"])
+
+            // 5. Rejects out-of-range talkativeness
+            assertFailsWith<IllegalArgumentException> {
+                sessions.updateGroupSettings(runId, sessionId, GroupChatSettingsDto(talkativeness = mapOf("甲" to 1.5)))
+            }
+            Unit
         } finally {
             directory.toFile().deleteRecursively()
         }

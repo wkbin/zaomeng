@@ -12,6 +12,7 @@ import top.wkbin.zaomeng.data.SessionRepository
 import top.wkbin.zaomeng.data.api.DialogueMemoryDto
 import top.wkbin.zaomeng.data.api.DialogueSessionDto
 import top.wkbin.zaomeng.data.api.AuthorNoteDto
+import top.wkbin.zaomeng.data.api.GroupChatSettingsDto
 
 /** Owns Chat tool execution, stale-request guards, and recovery-aware mutations. */
 internal class ChatToolsDelegate(
@@ -224,6 +225,21 @@ internal class ChatToolsDelegate(
         runTool("author_note") {
             val saved = sessions.updateAuthorNote(runId, sessionId, note)
             updateState { it.copy(session = it.session?.copy(authorNote = saved), notice = "作者注释已保存。") }
+        }
+    }
+
+    fun updateGroupSettings(settings: GroupChatSettingsDto) {
+        runTool("group_settings") {
+            val saved = sessions.updateGroupSettings(runId, sessionId, settings)
+            updateState {
+                it.copy(
+                    session = it.session?.copy(
+                        groupSettings = saved,
+                        mutedCharacters = saved.mutedCharacters,
+                    ),
+                    notice = "群聊调度已保存。",
+                )
+            }
         }
     }
 

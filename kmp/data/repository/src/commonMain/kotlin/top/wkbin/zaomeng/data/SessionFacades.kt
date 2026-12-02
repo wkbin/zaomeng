@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonObject
 import okio.Path
 import top.wkbin.zaomeng.data.api.ExportedRunPackage
 import top.wkbin.zaomeng.data.api.AuthorNoteDto
+import top.wkbin.zaomeng.data.api.GroupChatSettingsDto
 import top.wkbin.zaomeng.data.api.ImportedSwipePageDto
 import top.wkbin.zaomeng.data.api.CardGreetingsDto
 import top.wkbin.zaomeng.data.api.UpdateCardGreetingRequest
@@ -79,6 +80,7 @@ interface SessionRepository {
 
     suspend fun updateSessionTitle(runId: String, sessionId: String, title: String): DialogueSessionDto
     suspend fun updateAuthorNote(runId: String, sessionId: String, note: AuthorNoteDto): AuthorNoteDto
+    suspend fun updateGroupSettings(runId: String, sessionId: String, settings: GroupChatSettingsDto): GroupChatSettingsDto
 
     suspend fun recoverSession(
         runId: String,

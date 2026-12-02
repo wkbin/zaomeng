@@ -102,6 +102,7 @@ internal object SillyTavernExport {
     private val fieldsSupportedAtBothLevels = setOf(
         "delay", "sticky", "cooldown", "group", "groupOverride", "groupWeight", "useGroupScoring", "triggers",
         "scanDepth", "caseSensitive", "matchWholeWords", "selectiveLogic", "ignoreBudget",
+        "probability", "useProbability", "characterFilter",
     ) + WorldBookScanSource.entries.map { it.nativeField }
 
     private val worldExtensions = mapOf(
@@ -131,6 +132,7 @@ internal object SillyTavernExport {
         "delay" to "delay",
         "triggers" to "triggers",
         "ignore_budget" to "ignoreBudget",
+        "character_filter" to "characterFilter",
     ) + WorldBookScanSource.entries.associate { it.embeddedField to it.nativeField }
 
     fun worldBook(book: JsonObject, embedded: Boolean = book["entries"] is JsonArray): JsonObject {

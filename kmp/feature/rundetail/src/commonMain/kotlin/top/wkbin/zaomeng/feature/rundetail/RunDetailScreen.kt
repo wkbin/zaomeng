@@ -106,6 +106,7 @@ import top.wkbin.zaomeng.platform.rememberDocumentPicker
 import top.wkbin.zaomeng.platform.rememberFileExporter
 import top.wkbin.zaomeng.platform.rememberNotificationPermissionRequester
 import top.wkbin.zaomeng.platform.rememberOpenExternalUrl
+import top.wkbin.zaomeng.ui.coui.AppWindowSizeClass
 import top.wkbin.zaomeng.ui.coui.CouiAlertDialog
 import top.wkbin.zaomeng.ui.coui.CouiLoadingView
 import top.wkbin.zaomeng.ui.coui.CouiNoticeBanner
@@ -115,6 +116,7 @@ import top.wkbin.zaomeng.ui.coui.CouiPageGrid
 import top.wkbin.zaomeng.ui.coui.CouiPageScaffold
 import top.wkbin.zaomeng.ui.coui.CouiTopBarStyle
 import top.wkbin.zaomeng.ui.coui.isWideWindow
+import top.wkbin.zaomeng.ui.coui.rememberWindowSizeClass
 import top.wkbin.zaomeng.ui.format.toLocalDateTimeDisplay
 import top.wkbin.zaomeng.ui.graphics.decodeImageBitmap
 import top.wkbin.zaomeng.ui.theme.AppDimens
@@ -524,22 +526,32 @@ fun RunDetailScreen(
                         modifier = Modifier,
                         pageScope = scope,
                         management = {
-                            ActionCard(
-                                run = run,
-                                stopping = state.stopping,
-                                redistilling = state.redistilling,
-                                exporting = state.exporting,
-                                deleting = state.deleting,
-                                onStop = { confirmStop = true },
-                                onResume = { confirmResume = true },
-                                onRedistill = { confirmRedistill = true },
-                                onExport = { confirmExport = true },
-                                onOpenRelations = { onOpenRelations(run.runId) },
-                                onOpenWorldTimeline = { onOpenWorldTimeline(run.runId) },
-                                onOpenOriginalKnowledge = { onOpenOriginalKnowledge(run.runId) },
-                                onOpenRedistill = { onOpenRedistill(run.runId) },
-                                onDelete = { confirmDelete = true },
-                            )
+                            Card(Modifier.fillMaxWidth()) {
+                                CardListGroup {
+                                    item {
+                                        ArrowPreference(
+                                            title = "世界记忆与时间线",
+                                            summary = "查看或管理跨会话共享的剧情事实",
+                                            onClick = { onOpenWorldTimeline(run.runId) },
+                                        )
+                                    }
+                                    item {
+                                        BasicComponent(
+                                            title = if (state.deleting) "正在删除…" else "删除这张角色卡及其会话",
+                                            titleColor = BasicComponentDefaults.titleColor(color = COUITheme.colorScheme.error),
+                                            startAction = {
+                                                Icon(
+                                                    COUIIcons.Delete,
+                                                    contentDescription = null,
+                                                    tint = COUITheme.colorScheme.error,
+                                                )
+                                            },
+                                            enabled = !state.deleting,
+                                            onClick = { confirmDelete = true },
+                                        )
+                                    }
+                                }
+                            }
                         },
                     )
                 }
@@ -589,12 +601,11 @@ private fun RunDetailContent(
 ) {
     val run = checkNotNull(state.run)
     var showAllSources by rememberSaveable(run.runId) { mutableStateOf(false) }
+    val expandedWindow = rememberWindowSizeClass() == AppWindowSizeClass.Expanded
     CouiPageGrid(
         scope = scope,
-        columns = GridCells.Adaptive(minSize = 360.dp),
+        columns = GridCells.Adaptive(minSize = 300.dp),
     ) {
-        item(span = { GridItemSpan(maxLineSpan) }) { RunHero(run) }
-
         if (state.error.isNotBlank() || state.message.isNotBlank()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 NoticeCard(
@@ -611,14 +622,14 @@ private fun RunDetailContent(
             }
         }
 
-        item(span = { GridItemSpan(maxLineSpan) }) {
+        val quickActions: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(AppDimens.iconTextGap)) {
                 Card {
                     CardListGroup {
                         if (run.availableCharacters.isNotEmpty()) {
                             item { ArrowPreference(title = "进入本书对话", onClick = onOpenSessions) }
                         }
-                        item { ArrowPreference(title = "查看章节", onClick = onOpenChapters) }
+                        item { ArrowPreference(title = "章节草稿与创作", onClick = onOpenChapters) }
                         if (run.status == "running") {
                             item {
                                 ArrowPreference(
@@ -641,6 +652,22 @@ private fun RunDetailContent(
                     )
                 }
             }
+        }
+
+        if (expandedWindow) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AppDimens.itemSpacing),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Box(modifier = Modifier.weight(1.15f)) { RunHero(run) }
+                    Box(modifier = Modifier.weight(0.85f)) { quickActions() }
+                }
+            }
+        } else {
+            item(span = { GridItemSpan(maxLineSpan) }) { RunHero(run) }
+            item(span = { GridItemSpan(maxLineSpan) }) { quickActions() }
         }
 
         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -1124,15 +1151,19 @@ private fun ActionCard(
                 }
                 item {
                     ArrowPreference(
-                        title = "查看故事时间线与剧情事实",
+                        title = "世界记忆与时间线",
+                        summary = "跨会话共享的剧情事实与时间线",
                         onClick = onOpenWorldTimeline,
                     )
                 }
-                item {
-                    ArrowPreference(
-                        title = "搜索与校对原文证据",
-                        onClick = onOpenOriginalKnowledge,
-                    )
+                if (run.novelSources.isNotEmpty()) {
+                    item {
+                        ArrowPreference(
+                            title = "原文证据与知情边界",
+                            summary = "按原文段落控制角色知情范围",
+                            onClick = onOpenOriginalKnowledge,
+                        )
+                    }
                 }
             }
         }
@@ -1198,7 +1229,7 @@ private fun ManagementActions(
         if (showAdvanced) {
             item {
                 ArrowPreference(
-                    title = "继续蒸馏或换入新书段",
+                    title = "重新蒸馏 / 补充正文",
                     startAction = { Icon(COUIIcons.Create, contentDescription = null) },
                     endActions = {
                         if (redistilling) CircularProgressIndicator(modifier = Modifier.size(18.dp), size = 18.dp, strokeWidth = 2.dp)
@@ -1219,13 +1250,6 @@ private fun ManagementActions(
                         onClick = onResume,
                     )
                 }
-            }
-            item {
-                ArrowPreference(
-                    title = if (redistilling) "正在重新开始…" else "直接沿用原人物与正文重跑",
-                    enabled = canRedistill,
-                    onClick = onRedistill,
-                )
             }
         }
         if (run.status == "running") {

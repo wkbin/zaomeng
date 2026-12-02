@@ -114,15 +114,49 @@ private fun Modifier.couiScrollEffects(scope: CouiPageContentScope): Modifier = 
         },
     )
 
+/** Responsive Material / ColorOS width breakpoints in density-independent pixels. */
+enum class AppWindowSizeClass {
+    /** Phone portrait (< 600dp). */
+    Compact,
+
+    /** Foldable unfolded, portrait tablet, landscape phone, or narrow split window (600dp ..< 840dp). */
+    Medium,
+
+    /** Landscape tablet or desktop window (>= 840dp). */
+    Expanded,
+}
+
+/** Returns the current viewport `(widthDp, heightDp)` factoring in the active density / UI scale. */
+@Composable
+fun rememberWindowDimensions(): Pair<Dp, Dp> {
+    val size = LocalWindowInfo.current.containerSize
+    return with(LocalDensity.current) { size.width.toDp() to size.height.toDp() }
+}
+
+/** Returns the current [AppWindowSizeClass] based on the viewport width. */
+@Composable
+fun rememberWindowSizeClass(): AppWindowSizeClass {
+    val (width, _) = rememberWindowDimensions()
+    return when {
+        width >= 840.dp -> AppWindowSizeClass.Expanded
+        width >= 600.dp -> AppWindowSizeClass.Medium
+        else -> AppWindowSizeClass.Compact
+    }
+}
+
+/** Standard horizontal page inset scaled cleanly for Compact, Medium, and Expanded windows. */
+@Composable
+fun rememberResponsiveHorizontalPadding(): Dp = when (rememberWindowSizeClass()) {
+    AppWindowSizeClass.Compact -> AppDimens.screenPadding
+    AppWindowSizeClass.Medium -> AppDimens.mediumScreenPadding
+    AppWindowSizeClass.Expanded -> AppDimens.expandedScreenPadding
+}
+
 /** Whether the window is wide enough for the pinned small top bar: 840dp, or 600dp in landscape. */
 @Composable
 fun isWideWindow(): Boolean {
-    val size = LocalWindowInfo.current.containerSize
-    return with(LocalDensity.current) {
-        val width = size.width.toDp()
-        val height = size.height.toDp()
-        width >= 840.dp || (width >= 600.dp && height < width)
-    }
+    val (width, height) = rememberWindowDimensions()
+    return width >= 840.dp || (width >= 600.dp && height < width)
 }
 
 /**
@@ -360,27 +394,37 @@ fun CouiPageList(
 }
 
 /**
- * Scrollable COUI adaptive grid with fling behavior, overscroll, and edge scrollbar.
+ * Scrollable COUI adaptive grid with fling behavior, overscroll, responsive gutters, and edge scrollbar.
  */
 @Composable
 fun CouiPageGrid(
     scope: CouiPageContentScope,
     modifier: Modifier = Modifier,
-    columns: GridCells = GridCells.Adaptive(minSize = 340.dp),
+    columns: GridCells = GridCells.Adaptive(minSize = 300.dp),
     gridState: LazyGridState = rememberLazyGridState(),
-    horizontalPadding: Dp = AppDimens.screenPadding,
+    maxContentWidth: Dp = AppDimens.gridContentMaxWidth,
+    horizontalPadding: Dp = Dp.Unspecified,
     topExtra: Dp = 4.dp,
     bottomExtra: Dp = 32.dp,
     verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(AppDimens.itemSpacing),
     horizontalArrangement: Arrangement.Horizontal = Arrangement.spacedBy(AppDimens.itemSpacing),
     content: LazyGridScope.() -> Unit,
 ) {
-    val gridPadding = scope.rememberScrollPadding(horizontal = horizontalPadding, top = topExtra, bottom = bottomExtra)
+    val resolvedHorizontalPadding = if (horizontalPadding == Dp.Unspecified) {
+        rememberResponsiveHorizontalPadding()
+    } else {
+        horizontalPadding
+    }
+    val gridPadding = scope.rememberScrollPadding(horizontal = resolvedHorizontalPadding, top = topExtra, bottom = bottomExtra)
     Box(modifier.fillMaxSize()) {
         LazyVerticalGrid(
             columns = columns,
             state = gridState,
-            modifier = Modifier.fillMaxSize().couiGridScroll(scope),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .then(if (maxContentWidth != Dp.Unspecified) Modifier.widthIn(max = maxContentWidth) else Modifier)
+                .fillMaxSize()
+                .couiGridScroll(scope),
             contentPadding = gridPadding,
             verticalArrangement = verticalArrangement,
             horizontalArrangement = horizontalArrangement,
@@ -404,6 +448,7 @@ fun CouiBottomBar(
     maxContentWidth: Dp = AppDimens.compactContentMaxWidth,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val horizontalPadding = rememberResponsiveHorizontalPadding()
     Surface(
         modifier = modifier.fillMaxWidth(),
         color = COUITheme.colorScheme.bottomBar,
@@ -418,7 +463,7 @@ fun CouiBottomBar(
                     modifier = Modifier
                         .then(if (maxContentWidth != Dp.Unspecified) Modifier.widthIn(max = maxContentWidth) else Modifier)
                         .fillMaxWidth()
-                        .padding(horizontal = AppDimens.screenPadding, vertical = 12.dp),
+                        .padding(horizontal = horizontalPadding, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     content = content,
                 )

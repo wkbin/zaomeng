@@ -76,6 +76,7 @@ fun ChaptersScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<ChapterDto?>(null) }
+    var deletingChapter by remember { mutableStateOf<ChapterDto?>(null) }
     var showCreate by remember { mutableStateOf(false) }
     var showArchive by remember { mutableStateOf(false) }
     var pendingNovelConversion by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -83,15 +84,8 @@ fun ChaptersScreen(
     val coroutineScope = rememberCoroutineScope()
     val requestNotificationPermission = rememberNotificationPermissionRequester { granted ->
         pendingNovelConversion?.let { (sessionId, title) ->
-            if (granted) {
-                viewModel.convertSession(sessionId, title)
-                showArchive = false
-            } else {
-                showArchive = false
-                coroutineScope.launch {
-                    snackbarHostState.showSnackbar("未授予通知权限，无法在后台生成完成后提醒你。")
-                }
-            }
+            viewModel.convertSession(sessionId, title, allowForegroundService = granted)
+            showArchive = false
             pendingNovelConversion = null
         }
     }
@@ -321,7 +315,7 @@ fun ChaptersScreen(
                     }
                 }
             }
-            if (!state.searching && state.searchQuery.isNotBlank() && state.searchResults.isEmpty()) item {
+            if (!state.searching && state.lastSearchedQuery.isNotBlank() && state.lastSearchedQuery == state.searchQuery.trim() && state.searchResults.isEmpty()) item {
                 EmptyState(
                     title = "没有找到相关证据。",
                     subtitle = "可换一个角色名、章节标题或会话中的关键词再试。",
@@ -357,7 +351,7 @@ fun ChaptersScreen(
                     onMoveUp = { viewModel.move(chapter.chapterId, chapter.order - 1) },
                     onMoveDown = { viewModel.move(chapter.chapterId, chapter.order + 1) },
                     onEdit = { editing = chapter },
-                    onDelete = { viewModel.delete(chapter.chapterId) },
+                    onDelete = { deletingChapter = chapter },
                 )
             }
             if (state.chapters.isNotEmpty()) item {
@@ -381,6 +375,22 @@ fun ChaptersScreen(
             viewModel.save(chapter.chapterId, title, goal, participants, content)
             editing = null
         } }
+        deletingChapter?.let { chapter ->
+            CouiAlertDialog(
+                onDismissRequest = { deletingChapter = null },
+                title = "删除章节",
+                confirmText = "删除",
+                onConfirm = {
+                    viewModel.delete(chapter.chapterId)
+                    deletingChapter = null
+                },
+                dismissText = "取消",
+                onDismiss = { deletingChapter = null },
+                body = {
+                    Text("确定要删除「第 ${chapter.order} 章 · ${chapter.title}」吗？此操作无法撤销。")
+                },
+            )
+        }
         if (showArchive) ArchiveSessionDialog(
             sessions = state.sessions,
             onDismiss = { showArchive = false },

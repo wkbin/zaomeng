@@ -1,6 +1,7 @@
 package top.wkbin.zaomeng.data
 
 import top.wkbin.zaomeng.data.api.AuthorNoteDto
+import top.wkbin.zaomeng.data.api.GroupChatSettingsDto
 
 import io.ktor.client.statement.bodyAsChannel
 import kotlinx.coroutines.CancellationException
@@ -211,6 +212,14 @@ class SessionRepositoryImpl(
 
     override suspend fun updateAuthorNote(runId: String, sessionId: String, note: AuthorNoteDto): AuthorNoteDto =
         repositoryRequest { ktorSessions.updateAuthorNote(runId, sessionId, note) }
+
+    override suspend fun updateGroupSettings(
+        runId: String,
+        sessionId: String,
+        settings: GroupChatSettingsDto,
+    ): GroupChatSettingsDto = repositoryRequest {
+        ktorSessions.updateGroupSettings(runId, sessionId, settings)
+    }
 
     override suspend fun recoverSession(
         runId: String,

@@ -109,6 +109,9 @@ import top.wkbin.zaomeng.platform.rememberClipboardTextWriter
 import top.wkbin.zaomeng.platform.rememberPlatformImage
 import top.wkbin.zaomeng.ui.graphics.decodeImageBitmap
 import top.wkbin.zaomeng.ui.format.toLocalDateTimeDisplay
+import top.wkbin.zaomeng.ui.coui.AppWindowSizeClass
+import top.wkbin.zaomeng.ui.coui.rememberWindowDimensions
+import top.wkbin.zaomeng.ui.coui.rememberWindowSizeClass
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.contentOrNull
@@ -146,12 +149,18 @@ internal fun PendingUserMessageBubble(
         )
         return
     }
+    val (windowWidth, _) = rememberWindowDimensions()
+    val maxBubbleWidth = when (rememberWindowSizeClass()) {
+        AppWindowSizeClass.Compact -> (windowWidth * 0.78f).coerceIn(220.dp, 340.dp)
+        AppWindowSizeClass.Medium -> 440.dp
+        AppWindowSizeClass.Expanded -> 560.dp
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.End,
     ) {
         Surface(
-            modifier = Modifier.widthIn(max = 340.dp),
+            modifier = Modifier.widthIn(max = maxBubbleWidth),
             color = COUITheme.colorScheme.chatMessageTint(),
             shape = RoundedCornerShape(
                 topStart = COUIRoundCorner.XL,
@@ -261,9 +270,14 @@ internal fun PendingNarrationMessageCard(
     onRecover: () -> Unit,
     requiresRecovery: Boolean,
 ) {
+    val maxCenterCardWidth = when (rememberWindowSizeClass()) {
+        AppWindowSizeClass.Compact -> 480.dp
+        AppWindowSizeClass.Medium -> 540.dp
+        AppWindowSizeClass.Expanded -> 640.dp
+    }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Surface(
-            modifier = Modifier.widthIn(max = 520.dp),
+            modifier = Modifier.widthIn(max = maxCenterCardWidth),
             color = COUITheme.colorScheme.chatMessageTint(),
             shape = SquircleShape(COUIRoundCorner.Normal.S, COUIRoundCorner.Normal.Weight),
         ) {
@@ -366,9 +380,14 @@ internal fun PendingDirectorInstructionCard(
     onRecover: () -> Unit,
     requiresRecovery: Boolean,
 ) {
+    val maxCenterCardWidth = when (rememberWindowSizeClass()) {
+        AppWindowSizeClass.Compact -> 480.dp
+        AppWindowSizeClass.Medium -> 540.dp
+        AppWindowSizeClass.Expanded -> 640.dp
+    }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Surface(
-            modifier = Modifier.widthIn(max = 520.dp),
+            modifier = Modifier.widthIn(max = maxCenterCardWidth),
             color = androidx.compose.ui.graphics.Color.Transparent,
         ) {
             Column(

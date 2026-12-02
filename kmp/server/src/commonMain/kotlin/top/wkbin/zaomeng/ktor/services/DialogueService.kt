@@ -33,6 +33,10 @@ import top.wkbin.zaomeng.ktor.models.DialogueResponse
 import top.wkbin.zaomeng.ktor.models.DialogueTurnResponse
 import top.wkbin.zaomeng.data.api.OriginalKnowledgeEntryDto
 import top.wkbin.zaomeng.data.api.OriginalKnowledgeLocationDto
+import top.wkbin.zaomeng.data.api.SillyTavernMacroContext
+import top.wkbin.zaomeng.data.api.SillyTavernRegexPlacement
+import top.wkbin.zaomeng.data.api.SillyTavernRegexScriptDto
+import top.wkbin.zaomeng.data.api.applySillyTavernRegexScripts
 import okio.Path
 import top.wkbin.zaomeng.platform.PlatformLog
 import top.wkbin.zaomeng.platform.SimpleLock
@@ -411,8 +415,11 @@ class DialogueService(
                 if (attempt == 1) throw e
             }
         }
-        val finalResponses = responses
-            ?: throw IllegalStateException("No dialogue responses generated")
+        val finalResponses = applyResponseRegexScripts(
+            payload,
+            responses ?: throw IllegalStateException("No dialogue responses generated"),
+        )
+        val effectiveUserMessage = extractEffectiveUserMessage(payload, message)
 
         // 6. Save turn + update manifest；operation_id 来自请求体，需防路径穿越（与 prepareDialogueTurn 一致）
         if (turnId.contains('/') || turnId.contains('\\') || turnId.contains("..")) {
@@ -422,7 +429,7 @@ class DialogueService(
             runId = runId,
             sessionId = sessionId,
             turnId = turnId,
-            message = message,
+            message = effectiveUserMessage,
             messageKind = messageKind,
             inputSpeaker = (payload["input"] as? Map<*, *>)
                 ?.mapKeys { it.key.toString() }
@@ -472,6 +479,41 @@ class DialogueService(
         sessionManifest,
         payload,
     ) ?: payload
+
+    internal fun extractEffectiveUserMessage(payload: Map<String, Any?>, fallback: String): String =
+        (payload["input"] as? Map<*, *>)?.get("message")?.toString() ?: fallback
+
+    internal fun applyResponseRegexScripts(
+        payload: Map<String, Any?>,
+        responses: List<DialogueResponse>,
+    ): List<DialogueResponse> {
+        val scripts = (payload["sillytavern_regex_scripts"] as? List<*>).orEmpty()
+            .filterIsInstance<SillyTavernRegexScriptDto>()
+        val macroContext = payload["sillytavern_macro_context"] as? SillyTavernMacroContext
+        if (macroContext == null || scripts.none { !it.disabled && !it.markdownOnly && !it.promptOnly }) {
+            return responses
+        }
+        val nonCharacterSpeakers = setOf("旁白", "场景提示")
+        return responses.map { response ->
+            if (response.speaker in nonCharacterSpeakers) response else {
+                val formattedMessage = applySillyTavernRegexScripts(
+                    rawString = response.message,
+                    scripts = scripts,
+                    placement = SillyTavernRegexPlacement.AI_OUTPUT,
+                    macroContext = macroContext,
+                )
+                val formattedThought = response.innerThought?.let { thought ->
+                    applySillyTavernRegexScripts(
+                        rawString = thought,
+                        scripts = scripts,
+                        placement = SillyTavernRegexPlacement.REASONING,
+                        macroContext = macroContext,
+                    )
+                }
+                response.copy(message = formattedMessage, innerThought = formattedThought)
+            }
+        }
+    }
 
     internal fun prepareSessionForGeneration(
         runId: String,
@@ -806,9 +848,19 @@ class DialogueService(
     private suspend fun drainDerivedOperations(runId: String, sessionId: String) {
         while (true) {
             currentCoroutineContext().ensureActive()
-            val operation = derivedStore.claimNext(runId, sessionId, randomUuid())
+            val operation = try {
+                derivedStore.claimNext(runId, sessionId, randomUuid())
+            } catch (_: NoSuchElementException) {
+                // 会话或书卷已被移除，停止该会话的后台派生任务。
+                return
+            }
             if (operation == null) {
-                val nextAttemptAt = derivedStore.listActive(runId, sessionId)
+                val active = try {
+                    derivedStore.listActive(runId, sessionId)
+                } catch (_: NoSuchElementException) {
+                    return
+                }
+                val nextAttemptAt = active
                     .filter { it.status != DerivedOperationStatus.RUNNING }
                     .mapNotNull { operation -> operation.nextAttemptAt.takeIf { time -> time > 0 } }
                     .minOrNull()
@@ -825,18 +877,32 @@ class DialogueService(
             } catch (_: DerivedOperationInactiveException) {
                 // 已被修正/删除取代的 owner 正常放弃，不再写失败回执。
             } catch (cancelled: CancellationException) {
-                derivedStore.recoverOrphan(operation)
+                try {
+                    derivedStore.recoverOrphan(operation)
+                } catch (_: NoSuchElementException) {
+                    // 会话或书卷已被移除，无需恢复孤儿任务。
+                }
                 throw cancelled
             } catch (error: Exception) {
                 val effect = DerivedEffect.entries.firstOrNull {
                     operation.effects[it.name] in setOf(DerivedEffectStatus.PENDING, DerivedEffectStatus.RUNNING)
                 } ?: DerivedEffect.SESSION_STATE
-                derivedStore.failEffect(operation, effect, error)
+                try {
+                    derivedStore.failEffect(operation, effect, error)
+                } catch (_: NoSuchElementException) {
+                    // 会话或书卷已被移除，停止该会话的后台派生任务。
+                    return
+                }
+            }
+            val status = try {
+                derivedStore.listAll(runId, sessionId)
+                    .firstOrNull { it.operationId == operation.operationId }?.status
+            } catch (_: NoSuchElementException) {
+                return
             }
             PlatformLog.d(
                 TAG,
-                "Derived operation ${operation.operationId} finished with ${derivedStore.listAll(runId, sessionId)
-                    .firstOrNull { it.operationId == operation.operationId }?.status}: " +
+                "Derived operation ${operation.operationId} finished with $status: " +
                     "elapsed_ms=${nowEpochMillis() - startedAt}",
             )
         }

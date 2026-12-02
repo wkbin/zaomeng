@@ -1,12 +1,17 @@
 package top.wkbin.zaomeng.ktor.services
 
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
+import com.sun.net.httpserver.HttpServer
 import okio.Path.Companion.toPath
 import top.wkbin.zaomeng.data.api.RunManifestDto
 import top.wkbin.zaomeng.data.api.EditWorldBookEntryRequest
 import top.wkbin.zaomeng.data.api.ImportRunPackageRequest
 import top.wkbin.zaomeng.data.api.SillyTavernPreviewRequest
+import top.wkbin.zaomeng.data.api.SillyTavernRegexPlacement
+import top.wkbin.zaomeng.data.api.SillyTavernRegexScriptDto
+import top.wkbin.zaomeng.data.api.SillyTavernRegexSubstitute
 import top.wkbin.zaomeng.data.api.TranscriptItemDto
 import top.wkbin.zaomeng.data.api.WorldBookInjectionPosition
 import top.wkbin.zaomeng.data.api.AuthorNoteDto
@@ -15,6 +20,7 @@ import top.wkbin.zaomeng.data.api.WorldBookInjectionRole
 import top.wkbin.zaomeng.data.api.WorldBookGenerationType
 import top.wkbin.zaomeng.data.api.WorldBookScanSource
 import top.wkbin.zaomeng.data.api.WorldBookTestContext
+import top.wkbin.zaomeng.data.api.WorldBookCharacterFilter
 import top.wkbin.zaomeng.data.api.UpdateCardGreetingRequest
 import top.wkbin.zaomeng.data.api.UpdateSillyTavernCardMetadataRequest
 import top.wkbin.zaomeng.data.api.SillyTavernCharacterNoteDto
@@ -24,13 +30,16 @@ import top.wkbin.zaomeng.db.RoomDocumentStore
 import top.wkbin.zaomeng.db.buildZaomengDatabase
 import top.wkbin.zaomeng.db.getDatabaseBuilder
 import top.wkbin.zaomeng.ktor.models.DialogueResponse
+import top.wkbin.zaomeng.platform.FileSecureKeyValueStore
 import top.wkbin.zaomeng.platform.JvmPromptSource
 import top.wkbin.zaomeng.platform.SillyTavernPng
 import java.io.File
 import java.io.ByteArrayOutputStream
+import java.net.InetSocketAddress
 import java.awt.image.BufferedImage
 import java.nio.ByteBuffer
 import java.util.Base64
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.zip.CRC32
 import javax.imageio.ImageIO
@@ -460,6 +469,7 @@ class SillyTavernImportTest {
     fun `world book sticky and cooldown consume only committed history and rewind on fork`() = runBlocking {
         val path = File.createTempFile("zaomeng-world-timing-", ".db").apply { deleteOnExit() }.absolutePath.toPath()
         val db = buildZaomengDatabase(getDatabaseBuilder(path))
+        var stopBackgroundWorkers: (suspend () -> Unit)? = null
         try {
             val documents = RoomDocumentStore(db)
             val storage = StorageService(path, documents, DomainStore(path, db.domainDao(), documents))
@@ -477,6 +487,7 @@ class SillyTavernImportTest {
             val sessions = SessionManagementService(storage, dialogue)
             val session = sessions.openDialogueSession(runId, mode = "insert", participants = listOf("林晚"))
             val sessionId = session.getValue("session_id").jsonPrimitive.content
+            stopBackgroundWorkers = { dialogue.deleteSessionData(runId, sessionId) }
             val openingId = session.getValue("current_turn_id").jsonPrimitive.content
             val payloadBuilder = DialoguePayloadBuilder(storage)
             suspend fun payload(turn: String, message: String, id: String = sessionId) =
@@ -528,6 +539,7 @@ class SillyTavernImportTest {
             val stickyBranch = advanced.branchFromTurn(runId, sessionId, "trigger").getValue("session_id").jsonPrimitive.content
             assertTrue(dialogue.extractWorldBookMatches(payload("branch-after", "向前走", stickyBranch)).single().stickyActive)
         } finally {
+            stopBackgroundWorkers?.invoke()
             db.close()
         }
     }
@@ -536,6 +548,7 @@ class SillyTavernImportTest {
     fun `author note persists and its world book anchors share the selected role and depth`() = runBlocking {
         val path = File.createTempFile("zaomeng-author-note-", ".db").apply { deleteOnExit() }.absolutePath.toPath()
         val db = buildZaomengDatabase(getDatabaseBuilder(path))
+        var stopBackgroundWorkers: (suspend () -> Unit)? = null
         try {
             val documents = RoomDocumentStore(db)
             val storage = StorageService(path, documents, DomainStore(path, db.domainDao(), documents))
@@ -552,6 +565,7 @@ class SillyTavernImportTest {
             val sessions = SessionManagementService(storage, dialogue)
             val fresh = sessions.openDialogueSession(runId, mode = "insert", participants = listOf("林晚"))
             val sessionId = fresh.getValue("session_id").jsonPrimitive.content
+            stopBackgroundWorkers = { dialogue.deleteSessionData(runId, sessionId) }
             val note = AuthorNoteDto("保持{{char}}的口吻。", depth = 1, role = WorldBookInjectionRole.User)
             assertFailsWith<IllegalArgumentException> { sessions.updateAuthorNote(runId, sessionId, note.copy(depth = -1)) }
             assertEquals(note, sessions.updateAuthorNote(runId, sessionId, note))
@@ -612,6 +626,7 @@ class SillyTavernImportTest {
             assertTrue(dialogue.extractWorldBookMatches(disabled).isEmpty())
             assertFalse(builder.buildDialogueLlmMessages(disabled).any { it.content.orEmpty().contains("留意门外。") })
         } finally {
+            stopBackgroundWorkers?.invoke()
             db.close()
         }
     }
@@ -825,6 +840,7 @@ class SillyTavernImportTest {
         val path = File.createTempFile("zaomeng-card-", ".db").apply { deleteOnExit() }
             .absolutePath.toPath()
         val db = buildZaomengDatabase(getDatabaseBuilder(path))
+        var stopBackgroundWorkers: (suspend () -> Unit)? = null
         try {
             val store = RoomDocumentStore(db)
             val storage = StorageService(path, store, DomainStore(path, db.domainDao(), store))
@@ -965,6 +981,9 @@ class SillyTavernImportTest {
                 responses = listOf(DialogueResponse("林晚", "今晚打烊了。")),
                 worldBookMatches = matches,
             )
+            stopBackgroundWorkers = {
+                dialogue.deleteSessionData(runId, session.getValue("session_id").jsonPrimitive.content)
+            }
             val reply = Json.decodeFromJsonElement<TranscriptItemDto>(
                 committed.getValue("transcript").jsonArray.last(),
             )
@@ -1133,6 +1152,7 @@ class SillyTavernImportTest {
             val fullContext = DialoguePayloadBuilder(storage).buildTurnPayload(manifest, committed, "later", "客栈")
             assertTrue(dialogue.extractWorldBookMatches(fullContext).isEmpty())
         } finally {
+            stopBackgroundWorkers?.invoke()
             db.close()
         }
     }
@@ -1390,6 +1410,277 @@ class SillyTavernImportTest {
     }
 
     @Test
+    fun `regex keywords support flags escaped slashes recursion and literal fallback`() = runBlocking {
+        val path = File.createTempFile("zaomeng-world-regex-", ".db").apply { deleteOnExit() }.absolutePath.toPath()
+        val db = buildZaomengDatabase(getDatabaseBuilder(path))
+        try {
+            val store = RoomDocumentStore(db)
+            val storage = StorageService(path, store, DomainStore(path, db.domainDao(), store))
+            val packages = RunPackageService(storage)
+            val bookJson = """{"recursive_scanning":true,"entries":{
+                "0":{"comment":"CaseRegex","key":["/\\b(fire|flame)\\b/i"],"caseSensitive":true,"content":"Fire lore triggers bell."},
+                "1":{"comment":"EscapedSlash","key":["/https?:\\/\\/inn\\.local/"],"content":"Inn URL."},
+                "2":{"comment":"DotallMultiline","key":["/^start.*end$/ms"],"content":"Multiline hit."},
+                "3":{"comment":"SecondaryRegex","key":["gate"],"keysecondary":["/\\bnight\\b/i"],"selective":true,"selectiveLogic":3,"content":"Night gate."},
+                "4":{"comment":"RecursiveRegex","key":["/bell\\s+triggers|triggers\\s+bell/i"],"scanDepth":0,"content":"Recursive bell."},
+                "5":{"comment":"LiteralSlash","key":["/usr/local/bin"],"content":"Literal path."},
+                "6":{"comment":"StickyRegex","key":["/alpha/y"],"content":"Sticky start."}
+            }}"""
+            val preview = packages.previewSillyTavern(SillyTavernPreviewRequest(
+                "regex.json", request("regex.json", bookJson).contentBase64, worldBook = true,
+                testText = "FLAME at /usr/local/bin",
+            ))
+            assertTrue(preview.unsupportedRules.isEmpty(), "Unexpected unsupported rules: ${preview.unsupportedRules}")
+
+            val book = Json.parseToJsonElement(bookJson).jsonObject
+            val hit1 = SillyTavernImport.evaluateBooks(
+                null, book,
+                listOf("A FLAME rises", "https://inn.local", "start\nmiddle\nend", "beta alpha"),
+                availableSlots = 4,
+            ).associateBy { it.title }
+            assertEquals("injected", hit1.getValue("CaseRegex").status)
+            assertEquals(listOf("/\\b(fire|flame)\\b/i"), hit1.getValue("CaseRegex").keywords)
+            assertEquals("injected", hit1.getValue("EscapedSlash").status)
+            assertEquals("injected", hit1.getValue("DotallMultiline").status)
+            assertEquals("injected", hit1.getValue("RecursiveRegex").status)
+            assertEquals(1, hit1.getValue("RecursiveRegex").recursionDepth)
+            assertEquals("no_keyword", hit1.getValue("StickyRegex").status)
+
+            val hit2 = SillyTavernImport.evaluateBooks(
+                null, book,
+                listOf("alpha gate at NIGHT /usr/local/bin"),
+                availableSlots = 4,
+            ).associateBy { it.title }
+            assertEquals("injected", hit2.getValue("SecondaryRegex").status)
+            assertEquals("injected", hit2.getValue("LiteralSlash").status)
+            assertEquals("injected", hit2.getValue("StickyRegex").status)
+
+            val invalid = """{"entries":{"0":{"key":["/[unclosed/i"],"content":"Fallback only"}}}"""
+            val invalidPreview = packages.previewSillyTavern(SillyTavernPreviewRequest(
+                "bad-regex.json", request("bad-regex.json", invalid).contentBase64, worldBook = true,
+                testText = "contains /[unclosed/i text",
+            ))
+            assertContains(invalidPreview.unsupportedRules, "无法解析的正则关键词")
+            assertEquals(1, invalidPreview.injectedCount)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `sillytavern macros expand across card greetings world book positions author note and prompts`() = runBlocking {
+        val path = File.createTempFile("zaomeng-macros-", ".db").apply { deleteOnExit() }.absolutePath.toPath()
+        val db = buildZaomengDatabase(getDatabaseBuilder(path))
+        try {
+            val store = RoomDocumentStore(db)
+            val storage = StorageService(path, store, DomainStore(path, db.domainDao(), store))
+            val packages = RunPackageService(storage)
+            val card = """{"spec":"chara_card_v2","data":{
+                "name":"林晚",
+                "description":"{{// hidden }}\n<CHAR>看着<USER>（{{persona}}）。\n{{outlet::门牌}}",
+                "personality":"{{pick::冷静::警觉}}",
+                "scenario":"{{isodate}}",
+                "system_prompt":"{{original}}\n[v{{char_version}}]",
+                "post_history_instructions":"对{{lastUserMessage}}作答。",
+                "first_mes":"{{// draft}}\n<USER>来到{{scenario}}，{{persona}}。",
+                "character_book":{"entries":[
+                    {"id":1,"constant":true,"content":"门前：{{char}}与{{user}}","extensions":{"position":0}},
+                    {"id":2,"constant":true,"content":"门后：{{lastCharMessage}}","extensions":{"position":1}},
+                    {"id":3,"constant":true,"content":"深度：{{random::风::雪}} {{roll 1d6}}","extensions":{"position":4,"depth":0,"role":0}},
+                    {"id":4,"constant":true,"content":"牌匾：{{char}}客栈","extensions":{"position":7,"outlet_name":"门牌"}}
+                ]}
+            }}"""
+            val manifest = packages.importPackage(request("macro-card.json", card))
+            val runId = manifest.getValue("run_id").jsonPrimitive.content
+            val dialogue = DialogueService(storage)
+            val sessions = SessionManagementService(storage, dialogue)
+            val session = sessions.openDialogueSession(
+                runId = runId,
+                mode = "insert",
+                participants = listOf("林晚"),
+                selfProfile = buildJsonObject {
+                    put("display_name", "旅人")
+                    put("scene_identity", "带刀的过客")
+                },
+            )
+            val opening = session.getValue("transcript").jsonArray.single().jsonObject.getValue("message").jsonPrimitive.content
+            assertFalse("hidden" in opening || "draft" in opening || "<USER>" in opening)
+            assertTrue("旅人来到" in opening && "带刀的过客" in opening)
+
+            val sessionId = session.getValue("session_id").jsonPrimitive.content
+            val noted = sessions.updateAuthorNote(runId, sessionId, AuthorNoteDto(
+                text = "注释：{{lastUserMessage}}｜{{char}}",
+                enabled = true,
+                position = AuthorNotePosition.AfterPrompt,
+            ))
+            assertTrue(noted.enabled)
+            val sessionWithUser = storage.mutateSessionHistory(runId, sessionId) { current ->
+                val list = current.manifest.getValue("transcript").jsonArray + buildJsonObject {
+                    put("speaker", "旅人")
+                    put("message", "能借宿吗？")
+                    put("role", "user")
+                    put("turn_id", "u1")
+                }
+                SessionHistoryMutation(JsonObject(current.manifest + ("transcript" to JsonArray(list))), Unit)
+            }.let { sessions.getDialogueSession(runId, sessionId) }
+
+            val builder = DialoguePayloadBuilder(storage)
+            val promptBuilder = DialoguePromptBuilder(PromptLoader(JvmPromptSource()))
+            val payload1 = builder.buildTurnPayload(manifest, sessionWithUser, "turn-1", "请留步。")
+            val payload2 = builder.buildTurnPayload(manifest, sessionWithUser, "turn-1", "请留步。")
+            val matches1 = dialogue.extractWorldBookMatches(payload1)
+            assertEquals(matches1, dialogue.extractWorldBookMatches(payload2))
+            assertTrue(matches1.any { it.excerpt == "门前：林晚与旅人" })
+            assertTrue(matches1.any { it.excerpt == "门后：$opening" })
+            assertTrue(matches1.any { it.excerpt.startsWith("深度：") && "{{random" !in it.excerpt && "{{roll" !in it.excerpt })
+
+            val messages = promptBuilder.buildDialogueLlmMessages(payload1)
+            val joined = messages.joinToString("\n") { it.content.orEmpty() }
+            assertFalse("hidden" in joined || "<CHAR>" in joined || "<USER>" in joined || "{{outlet::" in joined)
+            assertTrue("林晚看着旅人（带刀的过客）。\n牌匾：林晚客栈" in joined)
+            assertTrue("注释：能借宿吗？｜林晚" in joined)
+            assertTrue("对能借宿吗？作答。" in joined)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `card regex scripts run across preview greeting prompt world info reply and display`() = runBlocking {
+        val path = File.createTempFile("zaomeng-regex-", ".db").apply { deleteOnExit() }.absolutePath.toPath()
+        val keyFile = File.createTempFile("zaomeng-regex-keys-", ".properties").apply { deleteOnExit() }.absolutePath.toPath()
+        val db = buildZaomengDatabase(getDatabaseBuilder(path))
+        val upstream = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val capturedMessages = CopyOnWriteArrayList<List<Pair<String, String>>>()
+        upstream.createContext("/v1/chat/completions") { exchange ->
+            exchange.use {
+                val body = Json.parseToJsonElement(it.requestBody.readBytes().decodeToString()).jsonObject
+                capturedMessages.add(body.getValue("messages").jsonArray.map { msg ->
+                    val obj = msg.jsonObject
+                    obj.getValue("role").jsonPrimitive.content to obj.getValue("content").jsonPrimitive.content
+                })
+                val replyJson = """{"speaker":"林晚","message":"请进[CLEAN]*茶凉了*。","inner_thought":"(THINK)留意来客"}"""
+                val payload = ("data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":${JsonPrimitive(replyJson)}}}]}\n\n" +
+                    "data: [DONE]\n\n").encodeToByteArray()
+                it.responseHeaders.add("Content-Type", "text/event-stream")
+                it.sendResponseHeaders(200, payload.size.toLong())
+                it.responseBody.write(payload)
+            }
+        }
+        upstream.start()
+        var stopBackgroundWorkers: (suspend () -> Unit)? = null
+        try {
+            val store = RoomDocumentStore(db)
+            val storage = StorageService(path, store, DomainStore(path, db.domainDao(), store))
+            val keys = ModelApiKeyService(FileSecureKeyValueStore(keyFile))
+            SettingsManagementService(storage, keys).saveModelSettings(
+                provider = "openai-compatible",
+                model = "local",
+                baseUrl = "http://127.0.0.1:${upstream.address.port}/v1",
+                apiKey = "test-key",
+            )
+            val packages = RunPackageService(storage)
+            val cardJson = """{
+                "spec":"chara_card_v2",
+                "data":{
+                    "name":"林晚",
+                    "first_mes":"门口灯笼[CLEAN]亮着，*风雪停了*。",
+                    "character_book":{"entries":[
+                        {"id":1,"constant":true,"content":"[WI]茶馆不收银票。","extensions":{"position":0}}
+                    ]},
+                    "extensions":{
+                        "regex_scripts":[
+                            {"id":"r-clean","scriptName":"去标记","findRegex":"/\\[CLEAN\\]/g","replaceString":"","placement":[1,2]},
+                            {"id":"r-user-prompt","scriptName":"提示补充","findRegex":"/借宿/","replaceString":"投宿({{char}})","placement":[1],"promptOnly":true,"substituteRegex":0},
+                            {"id":"r-wi","scriptName":"世界书重写","findRegex":"/\\[WI\\]/g","replaceString":"规则：","placement":[5],"promptOnly":true},
+                            {"id":"r-reason","scriptName":"独白清理","findRegex":"/\\(THINK\\)/","replaceString":"","placement":[6]},
+                            {"id":"r-md","scriptName":"仅界面格式化","findRegex":"/\\*(.+?)\\*/g","replaceString":"「${'$'}1」","placement":[2],"markdownOnly":true}
+                        ]
+                    }
+                }
+            }"""
+            val invalidCardJson = """{"spec":"chara_card_v2","data":{"name":"林晚","extensions":{"regex_scripts":[{"id":"bad","findRegex":"/[unclosed/","placement":[2]}]}}}"""
+            val invalidPreview = packages.previewSillyTavern(request("bad.json", invalidCardJson).let {
+                SillyTavernPreviewRequest("bad.json", it.contentBase64)
+            })
+            assertEquals(1, invalidPreview.regexScriptCount)
+            assertContains(invalidPreview.unsupportedRules, "无法解析的正则脚本")
+
+            val preview = packages.previewSillyTavern(request("regex-card.json", cardJson).let {
+                SillyTavernPreviewRequest("regex-card.json", it.contentBase64)
+            })
+            assertEquals(5, preview.regexScriptCount)
+            assertFalse("无法解析的正则脚本" in preview.unsupportedRules)
+            assertEquals("门口灯笼亮着，*风雪停了*。", preview.greeting)
+
+            val manifest = packages.importPackage(request("regex-card.json", cardJson))
+            val runId = manifest.getValue("run_id").jsonPrimitive.content
+            val dialogue = DialogueService(storage)
+            val sessions = SessionManagementService(storage, dialogue)
+            val opened = sessions.openDialogueSession(runId, mode = "insert", participants = listOf("林晚"))
+            val sessionId = opened.getValue("session_id").jsonPrimitive.content
+            stopBackgroundWorkers = { dialogue.deleteSessionData(runId, sessionId) }
+
+            val openingEntry = opened.getValue("transcript").jsonArray.single().jsonObject
+            assertEquals("门口灯笼亮着，*风雪停了*。", openingEntry.getValue("message").jsonPrimitive.content)
+            assertEquals("门口灯笼亮着，「风雪停了」。", openingEntry.getValue("display_message").jsonPrimitive.content)
+
+            val streamService = DialogueStreamService(storage, LlmClient(keys, storage), PromptLoader(JvmPromptSource()), dialogue)
+            val frames = streamService.replyDialogueTurnFrames(
+                runId = runId,
+                sessionId = sessionId,
+                message = "我想[CLEAN]借宿一晚。",
+                messageKind = "dialogue",
+                operationId = "turn-regex",
+            ).toList()
+            val completed = frames.filterIsInstance<DialogueStreamFrame.Completed>().single().outcome
+            val sentPrompt = capturedMessages.single().joinToString("\n") { it.second }
+            assertTrue("规则：茶馆不收银票。" in sentPrompt)
+            assertTrue("我想投宿(林晚)一晚。" in sentPrompt)
+            assertFalse("[CLEAN]" in sentPrompt)
+            val appendedDisplay = streamService.formatAppendedTranscript(runId, completed.sessionManifest, completed.appendedTranscript)
+            assertEquals("我想借宿一晚。", appendedDisplay[0].getValue("message").jsonPrimitive.content)
+            assertEquals("请进*茶凉了*。", appendedDisplay[1].getValue("message").jsonPrimitive.content)
+            assertEquals("留意来客", appendedDisplay[1].getValue("inner_thought").jsonPrimitive.content)
+            assertEquals("请进「茶凉了」。", appendedDisplay[1].getValue("display_message").jsonPrimitive.content)
+
+            val page = sessions.listDialogueSessionMessages(runId, sessionId, offset = 0, limit = 10, order = "asc")
+            val lastItem = page.items.last()
+            assertEquals("请进*茶凉了*。", lastItem.message)
+            assertEquals("请进「茶凉了」。", lastItem.displayMessage)
+
+            val persona = PersonaService(storage, relations = RelationsService(storage))
+            val meta = assertNotNull(persona.getReview(runId, "林晚").cardMetadata)
+            assertEquals(5, meta.regexScripts.size)
+            val updatedScripts = meta.regexScripts.map { script ->
+                if (script.id == "r-md") script.copy(disabled = true) else script
+            } + SillyTavernRegexScriptDto(
+                scriptName = "转义替换",
+                findRegex = "/{{char}}/g",
+                replaceString = "掌柜",
+                placement = listOf(SillyTavernRegexPlacement.AI_OUTPUT),
+                markdownOnly = true,
+                substituteRegex = SillyTavernRegexSubstitute.ESCAPED,
+            )
+            val savedMeta = persona.updateCardMetadata(
+                runId, "林晚", UpdateSillyTavernCardMetadataRequest(meta.revision, regexScripts = updatedScripts),
+            )
+            assertEquals(6, savedMeta.regexScripts.size)
+            val reloadedLast = sessions.listDialogueSessionMessages(runId, sessionId, offset = 0, limit = 10, order = "asc").items.last()
+            assertNull(reloadedLast.displayMessage)
+
+            val exported = persona.exportSillyTavernCard(runId, "林晚")
+            val exportedScripts = exported.getValue("data").jsonObject.getValue("extensions").jsonObject
+                .getValue("regex_scripts").jsonArray
+            assertEquals(6, exportedScripts.size)
+        } finally {
+            stopBackgroundWorkers?.invoke()
+            upstream.stop(0)
+            db.close()
+        }
+    }
+
+    @Test
     fun `probability supports both schemas boundaries and stable turn rolls`() {
         val embedded = Json.parseToJsonElement("""{"entries":[
             {"comment":"常驻为零","constant":true,"content":"不注入","extensions":{"probability":0}},
@@ -1515,6 +1806,111 @@ class SillyTavernImportTest {
             assertEquals(0, node.exitValue(), node.inputStream.bufferedReader().use { it.readText() })
         } finally {
             if (node.isAlive) node.destroyForcibly()
+        }
+    }
+
+    @Test
+    fun `characterFilter filters entries by character name avatar stem and tags across test dialogue and export`() = runBlocking {
+        val embedded = Json.parseToJsonElement(
+            """{"entries":[
+                {"comment":"卡内白名单标签","keys":["茶馆"],"content":"仅古风角色可见","extensions":{"character_filter":{"isExclude":false,"names":[],"tags":["古风"]}}},
+                {"comment":"卡内排除角色","keys":["茶馆"],"content":"排除林晚","extensions":{"character_filter":{"isExclude":true,"names":["林晚"],"tags":[]}}}
+            ]}""",
+        ).jsonObject
+        val standalone = Json.parseToJsonElement(
+            """{"entries":[
+                {"comment":"头像文件名命中","key":["茶馆"],"content":"林晚专属线","characterFilter":{"isExclude":false,"names":["LINWAN.png","林晚.png"],"tags":[]}},
+                {"comment":"排除标签","key":["茶馆"],"content":"无现代标签可见","characterFilter":{"isExclude":true,"names":[],"tags":["现代"]}}
+            ]}""",
+        ).jsonObject
+
+        val allowContext = SillyTavernImport.WorldBookCharacterFilterContext(
+            names = setOf("林晚"),
+            tags = setOf("古风"),
+        )
+        val allowMatches = SillyTavernImport.evaluateBooks(
+            embedded = embedded,
+            standalone = standalone,
+            messages = listOf("去茶馆喝茶"),
+            characterContext = allowContext,
+        ).associateBy { it.title }
+        assertEquals("injected", allowMatches.getValue("卡内白名单标签").status)
+        assertEquals("character_filtered", allowMatches.getValue("卡内排除角色").status)
+        assertEquals("injected", allowMatches.getValue("头像文件名命中").status)
+        assertEquals("injected", allowMatches.getValue("排除标签").status)
+
+        val blockedContext = SillyTavernImport.WorldBookCharacterFilterContext(
+            names = setOf("沈照"),
+            tags = setOf("现代"),
+        )
+        val blockedMatches = SillyTavernImport.evaluateBooks(
+            embedded = embedded,
+            standalone = standalone,
+            messages = listOf("去茶馆喝茶"),
+            characterContext = blockedContext,
+        ).associateBy { it.title }
+        assertEquals("character_filtered", blockedMatches.getValue("卡内白名单标签").status)
+        assertEquals("injected", blockedMatches.getValue("卡内排除角色").status)
+        assertEquals("character_filtered", blockedMatches.getValue("头像文件名命中").status)
+        assertEquals("character_filtered", blockedMatches.getValue("排除标签").status)
+
+        val exportedFromEmbedded = SillyTavernExport.worldBook(embedded).getValue("entries").jsonObject
+        val exportedFilter = exportedFromEmbedded.getValue("0").jsonObject.getValue("characterFilter").jsonObject
+        assertFalse(exportedFilter.getValue("isExclude").jsonPrimitive.boolean)
+        assertEquals(listOf("古风"), exportedFilter.getValue("tags").jsonArray.map { it.jsonPrimitive.content })
+
+        val path = File.createTempFile("zaomeng-char-filter-", ".db").apply { deleteOnExit() }.absolutePath.toPath()
+        val db = buildZaomengDatabase(getDatabaseBuilder(path))
+        var stopBackgroundWorkers: (suspend () -> Unit)? = null
+        try {
+            val documents = RoomDocumentStore(db)
+            val storage = StorageService(path, documents, DomainStore(path, db.domainDao(), documents))
+            val packages = RunPackageService(storage)
+            val cardJson = """{
+                "spec":"chara_card_v2",
+                "data":{
+                    "name":"林晚",
+                    "tags":["古风"],
+                    "first_mes":"请坐。",
+                    "character_book":{
+                        "entries":[
+                            {"comment":"卡内古风线","keys":["茶馆"],"content":"卡内古风线","extensions":{"character_filter":{"isExclude":false,"names":["林晚.webp"],"tags":["古风"]}}},
+                            {"comment":"排除林晚线","keys":["茶馆"],"content":"排除林晚线","extensions":{"character_filter":{"isExclude":true,"names":["林晚"],"tags":[]}}}
+                        ]
+                    }
+                }
+            }"""
+            val runId = packages.importPackage(request("char-filter.json", cardJson)).getValue("run_id").jsonPrimitive.content
+            val standaloneBookJson = """{"entries":[
+                {"key":["茶馆"],"comment":"他人限定","content":"仅沈照可见","characterFilter":{"isExclude":false,"names":["沈照.png"],"tags":[]}}
+            ]}"""
+            packages.importPackage(request("filter-wb.json", standaloneBookJson, targetRunId = runId))
+
+            val service = packages.sillyTavern
+            val defaultTest = service.testWorldBooks(runId, "茶馆").entries.associateBy { it.title }
+            assertEquals("injected", defaultTest.getValue("卡内古风线").status)
+            assertEquals("character_filtered", defaultTest.getValue("排除林晚线").status)
+            assertEquals("character_filtered", defaultTest.getValue("他人限定").status)
+
+            val overrideTest = service.testWorldBooks(runId, "茶馆", activeCharacters = listOf("沈照")).entries.associateBy { it.title }
+            assertEquals("character_filtered", overrideTest.getValue("卡内古风线").status)
+            assertEquals("injected", overrideTest.getValue("排除林晚线").status)
+            assertEquals("injected", overrideTest.getValue("他人限定").status)
+
+            val dialogue = DialogueService(storage)
+            val sessions = SessionManagementService(storage, dialogue)
+            val session = sessions.openDialogueSession(runId = runId, mode = "insert", participants = listOf("林晚"))
+            val sessionId = session.getValue("session_id").jsonPrimitive.content
+            stopBackgroundWorkers = { dialogue.deleteSessionData(runId, sessionId) }
+
+            val payloads = DialoguePayloadBuilder(storage)
+            val manifest = requireNotNull(storage.readRunManifest(runId))
+            val payload = payloads.buildTurnPayload(manifest, session, "turn-char-filter", "去茶馆喝茶")
+            val injectedExcerpts = dialogue.extractWorldBookMatches(payload).map { it.excerpt }
+            assertEquals(listOf("卡内古风线"), injectedExcerpts)
+        } finally {
+            stopBackgroundWorkers?.invoke()
+            db.close()
         }
     }
 

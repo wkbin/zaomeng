@@ -140,7 +140,7 @@ internal val WorldBookInjectionRole.characterNoteLabel: String
     }
 
 @Composable
-private fun CardMetadataSaveDialog(
+internal fun CardMetadataSaveDialog(
     title: String,
     saveLabel: String,
     canSave: Boolean,

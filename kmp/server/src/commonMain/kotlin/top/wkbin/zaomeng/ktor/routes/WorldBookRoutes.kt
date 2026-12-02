@@ -32,7 +32,15 @@ internal fun Route.worldBookRoutes(service: SillyTavernImport) {
         post("/test") {
             val request = call.receive<TestWorldBooksRequest>()
             call.worldBookResponse { runId ->
-                service.testWorldBooks(runId, request.text, request.messageCount, request.generationType, request.history, request.context)
+                service.testWorldBooks(
+                    runId,
+                    request.text,
+                    request.messageCount,
+                    request.generationType,
+                    request.history,
+                    request.context,
+                    request.activeCharacters,
+                )
             }
         }
         post("/{source}/entries") {

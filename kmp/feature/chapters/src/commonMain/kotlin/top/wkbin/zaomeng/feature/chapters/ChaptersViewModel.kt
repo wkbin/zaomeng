@@ -38,6 +38,7 @@ data class ChaptersUiState(
     val exportRequestId: Long = 0,
     val navigationSessionId: String = "",
     val searchQuery: String = "",
+    val lastSearchedQuery: String = "",
     val searching: Boolean = false,
     val searchResults: List<SearchResultDto> = emptyList(),
     val bookQuestion: String = "",
@@ -76,7 +77,13 @@ class ChaptersViewModel(
     }
 
     fun updateSearchQuery(value: String) {
-        mutableState.update { it.copy(searchQuery = value, searchResults = if (value.isBlank()) emptyList() else it.searchResults) }
+        mutableState.update {
+            it.copy(
+                searchQuery = value,
+                lastSearchedQuery = if (value.isBlank()) "" else it.lastSearchedQuery,
+                searchResults = if (value.isBlank()) emptyList() else it.searchResults,
+            )
+        }
     }
 
     fun search() {
@@ -89,7 +96,13 @@ class ChaptersViewModel(
         viewModelScope.launch {
             mutableState.update { it.copy(searchQuery = query, searching = true, error = "") }
             try {
-                mutableState.update { it.copy(searching = false, searchResults = chapters.searchRunContent(runId, query)) }
+                mutableState.update {
+                    it.copy(
+                        searching = false,
+                        lastSearchedQuery = query,
+                        searchResults = chapters.searchRunContent(runId, query),
+                    )
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
@@ -129,7 +142,7 @@ class ChaptersViewModel(
                     SaveChapterRequest(
                         title = title.trim(),
                         goal = goal.trim(),
-                        participants = participants.split(',', '，', '\n', ';', '；').map(String::trim).filter(String::isNotBlank).distinct(),
+                        participants = participants.split(',', '，', '、', '\n', ';', '；').map(String::trim).filter(String::isNotBlank).distinct(),
                         content = content.trim(),
                     ),
                 )
@@ -160,16 +173,25 @@ class ChaptersViewModel(
         }
     }
 
-    fun convertSession(sessionId: String, title: String = "") {
+    fun convertSession(sessionId: String, title: String = "", allowForegroundService: Boolean = true) {
         if (state.value.saving || sessionId.isBlank()) return
-        val started = novelConversionForeground.start(runId, sessionId, title)
-        if (started) {
+        if (allowForegroundService && novelConversionForeground.start(runId, sessionId, title)) {
             mutableState.update {
                 it.copy(message = "已放到后台生成小说章节，完成后会通过通知提醒。")
             }
-        } else {
-            mutableState.update {
-                it.copy(error = "无法启动后台小说生成，请稍后重试。")
+            return
+        }
+        viewModelScope.launch {
+            mutableState.update { it.copy(saving = true, error = "", message = "") }
+            try {
+                chapters.convertSessionAsNovel(runId, sessionId, title)
+                mutableState.update {
+                    it.copy(saving = false, chapters = chapters.listChapters(runId), message = "已生成小说章节。")
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                mutableState.update { it.copy(saving = false, error = error.message ?: "生成小说章节失败。") }
             }
         }
     }

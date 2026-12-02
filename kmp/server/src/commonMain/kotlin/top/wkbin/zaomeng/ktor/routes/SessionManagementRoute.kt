@@ -20,6 +20,7 @@ import top.wkbin.zaomeng.data.api.ImportSillyTavernChatRequest
 import top.wkbin.zaomeng.data.api.SessionsPageResponse
 import top.wkbin.zaomeng.data.api.UpdateDialogueSessionTitleRequest
 import top.wkbin.zaomeng.data.api.AuthorNoteDto
+import top.wkbin.zaomeng.data.api.GroupChatSettingsDto
 import top.wkbin.zaomeng.data.api.UpdateCardGreetingRequest
 
 /**
@@ -264,6 +265,19 @@ fun Route.sessionManagementRoutes(sessionService: SessionManagementService) {
             val sessionId = requireNotNull(call.parameters["session_id"])
             val note = call.receive<AuthorNoteDto>()
             call.respond(withContext(platformIoDispatcher) { sessionService.updateAuthorNote(runId, sessionId, note) })
+        } catch (error: IllegalArgumentException) {
+            call.respondError(HttpStatusCode.BadRequest, error.message.orEmpty())
+        } catch (error: NoSuchElementException) {
+            call.respondError(HttpStatusCode.NotFound, error.message.orEmpty())
+        }
+    }
+
+    put("/api/web/runs/{run_id}/dialogue/sessions/{session_id}/group-settings") {
+        try {
+            val runId = requireNotNull(call.parameters["run_id"])
+            val sessionId = requireNotNull(call.parameters["session_id"])
+            val settings = call.receive<GroupChatSettingsDto>()
+            call.respond(withContext(platformIoDispatcher) { sessionService.updateGroupSettings(runId, sessionId, settings) })
         } catch (error: IllegalArgumentException) {
             call.respondError(HttpStatusCode.BadRequest, error.message.orEmpty())
         } catch (error: NoSuchElementException) {

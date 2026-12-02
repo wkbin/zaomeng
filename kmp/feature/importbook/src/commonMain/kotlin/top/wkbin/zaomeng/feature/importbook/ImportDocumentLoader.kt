@@ -229,9 +229,9 @@ object ImportDocumentLoader {
 
     internal fun fileTooLargeMessage(kind: ImportDocumentKind, maxBytes: Int): String = when (kind) {
         ImportDocumentKind.NovelText ->
-            "TXT 或 EPUB 小说过大，Android 客户端当前最多支持 ${maxBytes / 1024 / 1024} MB。"
+            "TXT 或 EPUB 小说过大，当前客户端最多支持 ${maxBytes / 1024 / 1024} MB。"
         ImportDocumentKind.RunPackage ->
-            "书卷包过大，Android 客户端当前最多支持 ${maxBytes / 1024 / 1024} MB 的压缩文件。"
+            "书卷包过大，当前客户端最多支持 ${maxBytes / 1024 / 1024} MB 的压缩文件。"
         ImportDocumentKind.CharacterCard, ImportDocumentKind.WorldBook ->
             "SillyTavern 文件过大，最多支持 ${maxBytes / 1024 / 1024} MB。"
     }

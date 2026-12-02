@@ -42,6 +42,7 @@ import io.github.suqi8.coui.kmp.basic.LinearProgressIndicator
 import io.github.suqi8.coui.kmp.basic.ListPopupColumn
 import io.github.suqi8.coui.kmp.basic.TabRow
 import io.github.suqi8.coui.kmp.basic.Text
+import io.github.suqi8.coui.kmp.basic.TextButton
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.Add
 import io.github.suqi8.coui.kmp.icon.extended.Create
@@ -70,7 +71,6 @@ import top.wkbin.zaomeng.ui.theme.AppDimens
 private val cardKinds = listOf(
     ReusableCardKind.Scene,
     ReusableCardKind.Self,
-    ReusableCardKind.Opening,
 )
 
 @Composable
@@ -83,20 +83,18 @@ fun CardLibraryScreen(
     var pendingDelete by remember { mutableStateOf<ReusableCardDto?>(null) }
 
     CouiPageScaffold(
-        title = "创作资料库",
+        title = "设定模板",
         topBarStyle = CouiTopBarStyle.Small,
         contentTopSpacing = 8.dp,
         contentBottomSpacing = 0.dp,
         onBack = if (showBackButton) onBack else null,
         wide = isWideWindow(),
         actions = {
-            if (state.kind != ReusableCardKind.Opening) {
-                IconButton(onClick = viewModel::generate, enabled = !state.generating) {
-                    if (state.generating) {
-                        CircularProgressIndicator(size = 22.dp, strokeWidth = 2.dp)
-                    } else {
-                        Icon(COUIIcons.Create, contentDescription = "自动生成")
-                    }
+            IconButton(onClick = viewModel::generate, enabled = !state.generating) {
+                if (state.generating) {
+                    CircularProgressIndicator(size = 22.dp, strokeWidth = 2.dp)
+                } else {
+                    Icon(COUIIcons.Create, contentDescription = "自动生成")
                 }
             }
             IconButton(onClick = viewModel::load, enabled = !state.loading && !state.refreshing) {
@@ -174,7 +172,7 @@ fun CardLibraryScreen(
             else -> {
                 CouiPageGrid(
                     scope = scope,
-                    columns = GridCells.Adaptive(minSize = 360.dp),
+                    columns = GridCells.Adaptive(minSize = 300.dp),
                     bottomExtra = AppDimens.fabBottomClearance,
                 ) {
                     if (state.error.isNotBlank() || state.message.isNotBlank()) {
@@ -291,6 +289,11 @@ private fun CardEditorDialog(
     onDismiss: () -> Unit,
 ) {
     val editing = state.draft.cardId.isNotBlank()
+    val allFields = definitions(state.kind)
+    val coreFields = allFields.filter { it.core }
+    val advancedFields = allFields.filterNot { it.core }
+    var showAdvanced by remember(state.kind, state.draft.cardId) { mutableStateOf(false) }
+
     CouiAlertDialog(
         onDismissRequest = onDismiss,
         title = if (editing) "编辑${state.kind.displayName}" else "新建${state.kind.displayName}",
@@ -304,45 +307,43 @@ private fun CardEditorDialog(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 570.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(definitions(state.kind), key = CardFieldDefinition::key) { field ->
-                    when {
-                        state.kind == ReusableCardKind.Opening && field.key == "mode" -> {
-                            OpeningModeSelector(
-                                selected = state.draft.values[field.key].orEmpty(),
-                                enabled = !state.saving,
-                                onSelected = { onFieldChange(field.key, it) },
-                            )
-                        }
-                        state.kind == ReusableCardKind.Opening && field.key == "scene_card_id" -> {
-                            ReusableCardSelector(
-                                label = "场景卡",
-                                kind = ReusableCardKind.Scene,
-                                cards = state.sceneCards,
-                                selectedId = state.draft.values[field.key].orEmpty(),
-                                enabled = !state.saving,
-                                onSelected = { onFieldChange(field.key, it) },
-                            )
-                        }
-                        state.kind == ReusableCardKind.Opening && field.key == "self_card_id" -> {
-                            ReusableCardSelector(
-                                label = "自设卡",
-                                kind = ReusableCardKind.Self,
-                                cards = state.selfCards,
-                                selectedId = state.draft.values[field.key].orEmpty(),
-                                enabled = !state.saving,
-                                onSelected = { onFieldChange(field.key, it) },
-                            )
-                        }
-                        else -> CouiTextField(
-                            value = state.draft.values[field.key].orEmpty(),
-                            onValueChange = { onFieldChange(field.key, it) },
+                items(coreFields, key = CardFieldDefinition::key) { field ->
+                    CouiTextField(
+                        value = state.draft.values[field.key].orEmpty(),
+                        onValueChange = { onFieldChange(field.key, it) },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = field.label + if (field.required) " *" else "",
+                        enabled = !state.saving,
+                        singleLine = field.singleLine,
+                        minLines = if (field.singleLine) 1 else 2,
+                        maxLines = if (field.singleLine) 1 else 5,
+                    )
+                }
+                if (advancedFields.isNotEmpty()) {
+                    item(key = "toggle_advanced") {
+                        TextButton(
+                            text = if (showAdvanced) {
+                                "收起更多细节设定"
+                            } else {
+                                "展开更多细节设定（${advancedFields.size} 项可选）"
+                            },
+                            onClick = { showAdvanced = !showAdvanced },
                             modifier = Modifier.fillMaxWidth(),
-                            label = field.label + if (field.required) " *" else "",
-                            enabled = !state.saving,
-                            singleLine = field.singleLine,
-                            minLines = if (field.singleLine) 1 else 2,
-                            maxLines = if (field.singleLine) 1 else 5,
                         )
+                    }
+                    if (showAdvanced) {
+                        items(advancedFields, key = CardFieldDefinition::key) { field ->
+                            CouiTextField(
+                                value = state.draft.values[field.key].orEmpty(),
+                                onValueChange = { onFieldChange(field.key, it) },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = field.label,
+                                enabled = !state.saving,
+                                singleLine = field.singleLine,
+                                minLines = if (field.singleLine) 1 else 2,
+                                maxLines = if (field.singleLine) 1 else 5,
+                            )
+                        }
                     }
                 }
                 if (state.error.isNotBlank()) {
@@ -357,107 +358,6 @@ private fun CardEditorDialog(
             }
         },
     )
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun OpeningModeSelector(
-    selected: String,
-    enabled: Boolean,
-    onSelected: (String) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            "会话模式 *",
-            style = COUITheme.textStyles.bodyXS,
-            color = COUITheme.colorScheme.labelSecondary,
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            listOf("observe" to "旁观", "act" to "扮演", "insert" to "入场").forEach { (value, label) ->
-                val isSelected = selected == value
-                Chip(
-                    selected = isSelected,
-                    onClick = { onSelected(value) },
-                    enabled = enabled,
-                    label = label,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReusableCardSelector(
-    label: String,
-    kind: ReusableCardKind,
-    cards: List<ReusableCardDto>,
-    selectedId: String,
-    enabled: Boolean,
-    onSelected: (String) -> Unit,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    val selected = cards.firstOrNull { it.cardId == selectedId }
-    val options = listOf("不使用${kind.displayName}" to "") +
-        cards.map { it.cardTitle(kind) to it.cardId }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            label,
-            style = COUITheme.textStyles.bodyXS,
-            color = COUITheme.colorScheme.labelSecondary,
-        )
-        Box(Modifier.fillMaxWidth()) {
-            Button(
-                onClick = { expanded = true },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = enabled && cards.isNotEmpty(),
-                minWidth = 0.dp,
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        when {
-                            selected != null -> selected.cardTitle(kind)
-                            selectedId.isNotBlank() -> "原卡片已不存在"
-                            cards.isEmpty() -> "资料库中还没有${kind.displayName}"
-                            else -> "不使用${kind.displayName}"
-                        },
-                        modifier = Modifier.weight(1f),
-                        style = COUITheme.textStyles.buttonM,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.size(8.dp))
-                    Icon(
-                        COUIIcons.ExpandMore,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
-            }
-            OverlayListPopup(show = expanded, onDismissRequest = { expanded = false }) {
-                ListPopupColumn {
-                    options.forEachIndexed { index, option ->
-                        DropdownImpl(
-                            text = option.first,
-                            optionSize = options.size,
-                            isSelected = option.second == selectedId,
-                            index = index,
-                            onSelectedIndexChange = {
-                                expanded = false
-                                onSelected(option.second)
-                            },
-                        )
-                    }
-                }
-            }
-        }
-    }
 }
 
 private fun ReusableCardDto.cardTitle(kind: ReusableCardKind): String {

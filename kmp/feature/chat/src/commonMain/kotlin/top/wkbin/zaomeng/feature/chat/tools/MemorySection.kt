@@ -3,25 +3,26 @@ package top.wkbin.zaomeng.feature.chat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.suqi8.coui.kmp.basic.ButtonDefaults
-import io.github.suqi8.coui.kmp.basic.Checkbox
 import io.github.suqi8.coui.kmp.basic.Chip
 import io.github.suqi8.coui.kmp.basic.HorizontalDivider
 import io.github.suqi8.coui.kmp.basic.Icon
 import io.github.suqi8.coui.kmp.basic.IconButton
+import io.github.suqi8.coui.kmp.basic.TagView
+import io.github.suqi8.coui.kmp.basic.TagViewDefaults
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.TextButton
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.Delete
+import io.github.suqi8.coui.kmp.preference.SwitchPreference
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import top.wkbin.zaomeng.data.api.DialogueMemoryDto
 import top.wkbin.zaomeng.feature.chat.insights.*
@@ -83,7 +84,10 @@ internal fun AutomaticMemoryRow(
             style = COUITheme.textStyles.bodyXS,
             color = COUITheme.colorScheme.labelSecondary,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             if (memory.status == "active") {
                 TextButton(
                     text = "标记过期",
@@ -98,11 +102,12 @@ internal fun AutomaticMemoryRow(
                     minWidth = ButtonDefaults.MinWidthSmall,
                 )
             } else {
-                Text(
-                    if (memory.status == "stale") "已过期" else "有冲突",
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
-                    style = COUITheme.textStyles.buttonM,
-                    color = COUITheme.colorScheme.error,
+                TagView(
+                    text = if (memory.status == "stale") "已过期" else "有冲突",
+                    colors = TagViewDefaults.tagViewColors(
+                        containerColor = COUITheme.colorScheme.containerRed,
+                        contentColor = COUITheme.colorScheme.red,
+                    ),
                 )
                 TextButton(
                     text = "恢复使用",
@@ -157,20 +162,20 @@ internal fun MemoryEditor(
                         )
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(
-                        state = ToggleableState(memory.pinned),
-                        onClick = { onChange(memory.copy(pinned = !memory.pinned)) },
-                        enabled = enabled,
-                    )
-                    Text("置顶")
-                    Checkbox(
-                        state = ToggleableState(memory.enabled),
-                        onClick = { onChange(memory.copy(enabled = !memory.enabled)) },
-                        enabled = enabled,
-                    )
-                    Text("启用")
-                }
+                SwitchPreference(
+                    title = "置顶记忆",
+                    checked = memory.pinned,
+                    onCheckedChange = { onChange(memory.copy(pinned = it)) },
+                    enabled = enabled,
+                    insideMargin = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
+                )
+                SwitchPreference(
+                    title = "启用记忆",
+                    checked = memory.enabled,
+                    onCheckedChange = { onChange(memory.copy(enabled = it)) },
+                    enabled = enabled,
+                    insideMargin = PaddingValues(horizontal = 0.dp, vertical = 2.dp),
+                )
             }
         },
     )

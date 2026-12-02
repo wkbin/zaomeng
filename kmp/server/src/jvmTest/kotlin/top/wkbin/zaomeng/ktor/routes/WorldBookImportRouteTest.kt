@@ -42,11 +42,13 @@ import top.wkbin.zaomeng.data.api.ManagedWorldBooksDto
 import top.wkbin.zaomeng.data.api.SetWorldBookRecursionRequest
 import top.wkbin.zaomeng.data.api.SillyTavernPreviewDto
 import top.wkbin.zaomeng.data.api.SillyTavernPreviewRequest
+import top.wkbin.zaomeng.data.api.TestWorldBooksRequest
+import top.wkbin.zaomeng.data.api.WorldBookCharacterFilter
 import top.wkbin.zaomeng.data.api.WorldBookEntryPlacement
+import top.wkbin.zaomeng.data.api.WorldBookTestDto
 import top.wkbin.zaomeng.data.api.WorldBookGroupSettings
 import top.wkbin.zaomeng.data.api.WorldBookKeywordMatching
 import top.wkbin.zaomeng.data.api.WorldBookSecondaryLogic
-import top.wkbin.zaomeng.data.api.TestWorldBooksRequest
 import top.wkbin.zaomeng.data.api.WorldBookInjectionPosition
 import top.wkbin.zaomeng.data.api.WorldBookInjectionRole
 import top.wkbin.zaomeng.db.DomainStore
@@ -714,6 +716,205 @@ class WorldBookImportRouteTest {
                 assertEquals(HttpStatusCode.OK, httpDetail.status)
                 val detail = Json.parseToJsonElement(httpDetail.bodyAsText()).jsonObject
                 assertEquals("sillytavern", detail.getValue("entrypoint").jsonPrimitive.content)
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `creating and editing entries persist insertion order and trigger probability`() {
+        val path = File.createTempFile("zaomeng-world-order-prob-", ".db").apply { deleteOnExit() }.absolutePath.toPath()
+        val db = buildZaomengDatabase(getDatabaseBuilder(path))
+        try {
+            val documents = RoomDocumentStore(db)
+            val storage = StorageService(path, documents, DomainStore(path, db.domainDao(), documents))
+            val packages = RunPackageService(storage)
+            val card = encode("""{"spec":"chara_card_v2","data":{"name":"林晚",
+                "character_book":{"entries":[{"id":1,"keys":["铜铃"],"content":"旧铜铃","insertion_order":10}]}}}""")
+            val runId = packages.importPackage(ImportRunPackageRequest("card.json", card)).getValue("run_id").jsonPrimitive.content
+            packages.importPackage(bookRequest("规则书", runId))
+            val service = packages.sillyTavern
+            testApplication {
+                application {
+                    install(ContentNegotiation) { json() }
+                    routing { runManagementRoutes(RunManagementService(storage), packages) }
+                }
+                val base = "/api/web/runs/$runId/world-books"
+                fun book(source: String) = service.listWorldBooks(runId).books.single { it.source == source }
+
+                assertEquals(HttpStatusCode.BadRequest, client.post("$base/world_book/entries") {
+                    contentType(ContentType.Application.Json)
+                    setBody(Json.encodeToString(CreateWorldBookEntryRequest(
+                        revision = book("world_book").revision,
+                        content = "无效概率",
+                        keywords = listOf("雨"),
+                        triggerProbability = 101.0,
+                    )))
+                }.status)
+
+                val createdStandalone = client.post("$base/world_book/entries") {
+                    contentType(ContentType.Application.Json)
+                    setBody(Json.encodeToString(CreateWorldBookEntryRequest(
+                        revision = book("world_book").revision,
+                        content = "高优先级雨夜",
+                        keywords = listOf("雨"),
+                        insertionOrder = 320,
+                        triggerProbability = 0.0,
+                        useProbability = false,
+                    )))
+                }
+                assertEquals(HttpStatusCode.OK, createdStandalone.status)
+                val standaloneEntry = book("world_book").entries[1]
+                assertEquals(320, standaloneEntry.insertionOrder)
+                assertEquals(0.0, standaloneEntry.triggerProbability)
+                assertFalse(standaloneEntry.useProbability)
+
+                val testBeforeEdit = client.post("$base/test") {
+                    contentType(ContentType.Application.Json)
+                    setBody("""{"text":"雨"}""")
+                }
+                assertEquals(HttpStatusCode.OK, testBeforeEdit.status)
+                val injectedTitles = Json.parseToJsonElement(testBeforeEdit.bodyAsText()).jsonObject
+                    .getValue("entries").jsonArray
+                    .filter { it.jsonObject.getValue("status").jsonPrimitive.content == "injected" }
+                    .map { it.jsonObject.getValue("excerpt").jsonPrimitive.content }
+                assertEquals(listOf("高优先级雨夜", "雨里请撑伞。"), injectedTitles)
+
+                assertEquals(HttpStatusCode.BadRequest, client.patch("$base/character_book/entries/0/content") {
+                    contentType(ContentType.Application.Json)
+                    setBody(Json.encodeToString(EditWorldBookEntryRequest(
+                        revision = book("character_book").revision,
+                        insertionOrder = 200_000,
+                    )))
+                }.status)
+
+                val editedEmbedded = client.patch("$base/character_book/entries/0/content") {
+                    contentType(ContentType.Application.Json)
+                    setBody(Json.encodeToString(EditWorldBookEntryRequest(
+                        revision = book("character_book").revision,
+                        insertionOrder = 250,
+                        triggerProbability = 42.5,
+                        useProbability = true,
+                    )))
+                }
+                assertEquals(HttpStatusCode.OK, editedEmbedded.status)
+                val embeddedEntry = book("character_book").entries.single()
+                assertEquals(250, embeddedEntry.insertionOrder)
+                assertEquals(42.5, embeddedEntry.triggerProbability)
+                assertTrue(embeddedEntry.useProbability)
+
+                val exportedEmbedded = service.exportWorldBook(runId, "character_book")
+                    .getValue("entries").jsonObject.getValue("1").jsonObject
+                assertEquals(250, exportedEmbedded.getValue("order").jsonPrimitive.int)
+                assertEquals(42.5, exportedEmbedded.getValue("probability").jsonPrimitive.content.toDouble())
+                assertTrue(exportedEmbedded.getValue("useProbability").jsonPrimitive.boolean)
+
+                val exportedStandalone = service.exportWorldBook(runId, "world_book")
+                    .getValue("entries").jsonObject.getValue("1").jsonObject
+                assertEquals(320, exportedStandalone.getValue("order").jsonPrimitive.int)
+                assertEquals(0, exportedStandalone.getValue("probability").jsonPrimitive.int)
+                assertFalse(exportedStandalone.getValue("useProbability").jsonPrimitive.boolean)
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `character filter supports create edit clear and active character test overrides`() {
+        val path = File.createTempFile("zaomeng-world-char-filter-", ".db").apply { deleteOnExit() }.absolutePath.toPath()
+        val db = buildZaomengDatabase(getDatabaseBuilder(path))
+        try {
+            val documents = RoomDocumentStore(db)
+            val storage = StorageService(path, documents, DomainStore(path, db.domainDao(), documents))
+            val packages = RunPackageService(storage)
+            val card = encode("""{"spec":"chara_card_v2","data":{"name":"林晚","tags":["江南"],"first_mes":"请进。","character_book":{
+                "entries":[{"keys":["渡口"],"content":"旧渡口设定"}]
+            }}}""")
+            val runId = packages.importPackage(ImportRunPackageRequest("card.json", card)).getValue("run_id").jsonPrimitive.content
+            packages.importPackage(bookRequest("雨夜集", runId))
+
+            testApplication {
+                application {
+                    install(ContentNegotiation) { json() }
+                    routing { runManagementRoutes(RunManagementService(storage), packages) }
+                }
+                val base = "/api/web/runs/$runId/world-books"
+                val service = packages.sillyTavern
+                fun book(source: String) = service.listWorldBooks(runId).books.first { it.source == source }
+
+                val invalidCreate = client.post("$base/world_book/entries") {
+                    contentType(ContentType.Application.Json)
+                    setBody(Json.encodeToString(CreateWorldBookEntryRequest(
+                        revision = book("world_book").revision,
+                        content = "非法过滤",
+                        keywords = listOf("渡口"),
+                        characterFilter = WorldBookCharacterFilter(names = listOf("林晚\n第二行")),
+                    )))
+                }
+                assertEquals(HttpStatusCode.BadRequest, invalidCreate.status)
+
+                val createdStandalone = client.post("$base/world_book/entries") {
+                    contentType(ContentType.Application.Json)
+                    setBody(Json.encodeToString(CreateWorldBookEntryRequest(
+                        revision = book("world_book").revision,
+                        comment = "沈照线",
+                        content = "沈照来到渡口。",
+                        keywords = listOf("渡口"),
+                        characterFilter = WorldBookCharacterFilter(
+                            isExclude = false,
+                            names = listOf("沈照.png"),
+                        ),
+                    )))
+                }
+                assertEquals(HttpStatusCode.OK, createdStandalone.status)
+                val standaloneEntry = book("world_book").entries[1]
+                assertEquals(WorldBookCharacterFilter(false, listOf("沈照.png"), emptyList()), standaloneEntry.characterFilter)
+
+                val editedEmbedded = client.patch("$base/character_book/entries/0/content") {
+                    contentType(ContentType.Application.Json)
+                    setBody(Json.encodeToString(EditWorldBookEntryRequest(
+                        revision = book("character_book").revision,
+                        characterFilter = WorldBookCharacterFilter(
+                            isExclude = false,
+                            tags = listOf("江南"),
+                        ),
+                    )))
+                }
+                assertEquals(HttpStatusCode.OK, editedEmbedded.status)
+                assertEquals(WorldBookCharacterFilter(false, emptyList(), listOf("江南")), book("character_book").entries.single().characterFilter)
+
+                val defaultTestResp = client.post("$base/test") {
+                    contentType(ContentType.Application.Json)
+                    setBody(Json.encodeToString(TestWorldBooksRequest(text = "渡口")))
+                }
+                assertEquals(HttpStatusCode.OK, defaultTestResp.status)
+                val defaultMatches = Json.decodeFromString<WorldBookTestDto>(defaultTestResp.bodyAsText()).entries.associateBy { it.excerpt }
+                assertEquals("injected", defaultMatches.getValue("旧渡口设定").status)
+                assertEquals("character_filtered", defaultMatches.getValue("沈照来到渡口。").status)
+
+                val overrideTestResp = client.post("$base/test") {
+                    contentType(ContentType.Application.Json)
+                    setBody(Json.encodeToString(TestWorldBooksRequest(text = "渡口", activeCharacters = listOf("沈照"))))
+                }
+                assertEquals(HttpStatusCode.OK, overrideTestResp.status)
+                val overrideMatches = Json.decodeFromString<WorldBookTestDto>(overrideTestResp.bodyAsText()).entries.associateBy { it.excerpt }
+                assertEquals("character_filtered", overrideMatches.getValue("旧渡口设定").status)
+                assertEquals("injected", overrideMatches.getValue("沈照来到渡口。").status)
+
+                val cleared = client.patch("$base/world_book/entries/1/content") {
+                    contentType(ContentType.Application.Json)
+                    setBody(Json.encodeToString(EditWorldBookEntryRequest(
+                        revision = book("world_book").revision,
+                        characterFilter = WorldBookCharacterFilter(),
+                    )))
+                }
+                assertEquals(HttpStatusCode.OK, cleared.status)
+                assertEquals(null, book("world_book").entries[1].characterFilter)
+                val exportedStandalone = service.exportWorldBook(runId, "world_book")
+                    .getValue("entries").jsonObject.getValue("1").jsonObject
+                assertFalse("characterFilter" in exportedStandalone)
             }
         } finally {
             db.close()

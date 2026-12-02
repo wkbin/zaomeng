@@ -78,7 +78,6 @@ class ImportBookViewModel(
             val preferences = appRuntime.preferences.first()
             mutableState.update {
                 it.copy(
-                    characters = preferences.defaultCharacters,
                     autoDistill = preferences.autoDistill,
                 )
             }
@@ -356,7 +355,7 @@ class ImportBookViewModel(
                         expectedWorldBookRevision = current.sillyTavernPreview?.previousBookRevision,
                     )
                 } else {
-                    runs.saveImportDefaults(current.characters, autoDistill = current.autoDistill)
+                    runs.saveImportDefaults("", autoDistill = current.autoDistill)
                     runs.createNovel(
                         filename = current.fileName,
                         bytes = bytes,

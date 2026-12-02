@@ -219,7 +219,7 @@ internal fun ChatTopBar(
             }
             IconButton(onClick = onRefresh, enabled = refreshEnabled) {
                 if (refreshing) {
-                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(Modifier.size(20.dp), size = 20.dp, strokeWidth = 2.dp)
                 } else {
                     Icon(COUIIcons.Refresh, contentDescription = "刷新聊天")
                 }

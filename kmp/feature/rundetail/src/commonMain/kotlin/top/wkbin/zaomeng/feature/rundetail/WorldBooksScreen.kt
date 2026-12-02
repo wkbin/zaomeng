@@ -325,6 +325,9 @@ internal fun WorldBooksScreen(
                         secondaryKeywords = draft.secondaryKeywords.orEmpty(),
                         constant = draft.constant == true,
                         placement = draft.placement,
+                        insertionOrder = draft.insertionOrder,
+                        triggerProbability = draft.triggerProbability,
+                        useProbability = draft.useProbability,
                         activationDelay = draft.activationDelay,
                         sticky = draft.sticky,
                         cooldown = draft.cooldown,
@@ -332,6 +335,7 @@ internal fun WorldBooksScreen(
                         triggers = draft.triggers,
                         matching = draft.matching,
                         ignoreBudget = draft.ignoreBudget,
+                        characterFilter = draft.characterFilter,
                     )
                     viewModel.createWorldBookEntry(createIn.source, request) {
                         creatingEntrySource = null
@@ -369,6 +373,12 @@ internal fun WorldBooksScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (entry.constant) item { Text("常驻条目") }
+                        item { Text("插入优先级 · ${entry.insertionOrder}") }
+                        if (!entry.useProbability) {
+                            item { Text("触发概率 · 已关闭") }
+                        } else if (entry.triggerProbability != null) {
+                            item { Text("触发概率 · ${entry.triggerProbability.toString().removeSuffix(".0")}%") }
+                        }
                         if (entry.ignoreBudget) item { Text("忽略普通条目预算") }
                         if (entry.activationDelay > 0) item { Text("达到 ${entry.activationDelay} 条消息后可触发") }
                         if (entry.sticky > 0) item { Text("粘滞 ${entry.sticky} 条消息") }
@@ -380,6 +390,17 @@ internal fun WorldBooksScreen(
                         }
                         entry.group?.takeIf { it.names.isNotBlank() }?.let { group ->
                             item { Text("互斥分组 · ${group.names}") }
+                        }
+                        entry.characterFilter?.let { filter ->
+                            val parts = buildList {
+                                if (filter.names.isNotEmpty()) add("角色：${filter.names.joinToString("、")}")
+                                if (filter.tags.isNotEmpty()) add("标签：${filter.tags.joinToString("、")}")
+                            }
+                            if (parts.isNotEmpty() || filter.isExclude) {
+                                val mode = if (filter.isExclude) "排除" else "仅限"
+                                val details = parts.joinToString("；").ifBlank { "未填条件" }
+                                item { Text("角色过滤 · $mode · $details") }
+                            }
                         }
                         entry.position?.let { position -> item { Text(position.label(entry.injectionDepth, entry.injectionRole, entry.outletName)) } }
                         if (entry.keywords.isNotEmpty()) item { Text("主关键词：${entry.keywords.joinToString("、")}") }

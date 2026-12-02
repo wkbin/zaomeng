@@ -3,6 +3,7 @@ package top.wkbin.zaomeng.feature.settings
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -26,8 +27,18 @@ fun AppSupportSettingsScreen(viewModel: SettingsViewModel, onBack: () -> Unit) {
     )
     val openExternalUrl = rememberOpenExternalUrl()
     val toast = rememberToast()
+    LaunchedEffect(state.message) {
+        if (state.message.isNotBlank()) {
+            toast(state.message)
+        }
+    }
+    LaunchedEffect(state.error) {
+        if (state.error.isNotBlank()) {
+            toast(state.error)
+        }
+    }
     CouiPage(
-        title = "应用与支持",
+        title = "关于与支持",
         topBarStyle = CouiTopBarStyle.Small,
         onBack = onBack,
         wide = isWideWindow(),

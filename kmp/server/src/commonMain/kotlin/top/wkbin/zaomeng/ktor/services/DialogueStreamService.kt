@@ -202,19 +202,36 @@ class DialogueStreamService(
                 put("committed_revision", result.committedRevision)
                 put("session", leanSession(current))
                 put("appended_transcript", buildJsonArray {
-                    result.appendedTranscript.forEach { add(it.withoutWorldBookTimingDelta()) }
+                    formatAppendedTranscript(runId, current, result.appendedTranscript).forEach { add(it) }
                 })
             }
         }
     }
 
+    fun formatAppendedTranscript(
+        runId: String,
+        session: JsonObject,
+        appended: List<JsonObject>,
+    ): List<JsonObject> = applyMarkdownDisplayRegexToJsonList(
+        storageService = storageService,
+        runId = runId,
+        session = session,
+        items = appended.map { it.withoutWorldBookTimingDelta() },
+    )
+
     fun responseSession(outcome: DialogueReplyOutcome, includeTranscript: Boolean): JsonObject {
+        val runId = outcome.sessionManifest["run_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val sessionId = outcome.sessionManifest["session_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
         val session = if (includeTranscript) {
-            storageService.getDialogueSession(outcome.sessionManifest["run_id"]?.jsonPrimitive?.contentOrNull.orEmpty(), outcome.sessionManifest["session_id"]?.jsonPrimitive?.contentOrNull.orEmpty())
+            applyMarkdownDisplayRegexToSession(
+                storageService,
+                runId,
+                storageService.getDialogueSession(runId, sessionId),
+            )
         } else {
             outcome.sessionManifest
         }
-        return storageService.withCharacterAvatars(session, outcome.sessionManifest["run_id"]?.jsonPrimitive?.contentOrNull.orEmpty())
+        return storageService.withCharacterAvatars(session, runId)
     }
 
     /**
@@ -444,15 +461,17 @@ class DialogueStreamService(
                 }
             }
             val parsedAt = nowEpochMillis()
+            val formattedResponses = dialogue.applyResponseRegexScripts(payload, responses)
+            val effectiveUserMessage = dialogue.extractEffectiveUserMessage(payload, message)
             val commit = dialogue.commitTurnDetailed(
                 runId = runId,
                 sessionId = sessionId,
                 turnId = turnId,
-                message = message,
+                message = effectiveUserMessage,
                 messageKind = messageKind,
                 inputSpeaker = inputMap["speaker"]?.toString().orEmpty(),
                 inputRole = if (speakerOverride.isNotBlank()) "character" else "user",
-                responses = responses,
+                responses = formattedResponses,
                 suppressTranscriptMessage = suppressTranscriptMessage,
                 existingSession = sessionManifestJson,
                 evidence = dialogue.extractOriginalEvidence(payload),

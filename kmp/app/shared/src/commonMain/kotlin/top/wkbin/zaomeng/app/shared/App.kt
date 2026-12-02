@@ -24,7 +24,7 @@ import io.github.suqi8.coui.kmp.theme.COUITheme
 @Composable
 fun App(
     appUpdateState: AppUpdateUiState = AppUpdateUiState(),
-    onCheckForAppUpdate: (Boolean) -> Unit = {},
+    onCheckForAppUpdate: ((Boolean) -> Unit)? = null,
     onDownloadAppUpdate: () -> Unit = {},
     startupUpdateCheckDisabled: Boolean = false,
     onStartupUpdateCheckDisabledChange: (Boolean) -> Unit = {},

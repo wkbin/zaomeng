@@ -58,6 +58,9 @@ fun main() {
             icon = painterResource(Res.drawable.zaomeng_logo),
             state = rememberWindowState(size = DpSize(1200.dp, 800.dp)),
         ) {
+            LaunchedEffect(window) {
+                window.minimumSize = java.awt.Dimension(420, 600)
+            }
             val scope = rememberCoroutineScope()
             val openUrl = rememberOpenExternalUrl()
             val updateClient = remember { HttpClient(createHttpClientEngine()) }

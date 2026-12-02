@@ -9,7 +9,22 @@ import top.wkbin.zaomeng.data.api.CardGreetingsDto
 import top.wkbin.zaomeng.data.api.CARD_GREETING_CHAR_LIMIT
 import top.wkbin.zaomeng.data.api.UpdateCardGreetingRequest
 import top.wkbin.zaomeng.data.api.CardGreetingDto
+import top.wkbin.zaomeng.data.api.expandSillyTavernMacros
 import top.wkbin.zaomeng.data.api.expandSillyTavernNames
+import top.wkbin.zaomeng.data.api.applySillyTavernRegexScripts
+import top.wkbin.zaomeng.data.api.isValidSillyTavernRegexPattern
+import top.wkbin.zaomeng.data.api.parseSillyTavernRegexScripts
+import top.wkbin.zaomeng.data.api.serializeSillyTavernRegexScripts
+import top.wkbin.zaomeng.data.api.SillyTavernMacroContext
+import top.wkbin.zaomeng.data.api.SillyTavernRegexPlacement
+import top.wkbin.zaomeng.data.api.SillyTavernRegexScriptDto
+import top.wkbin.zaomeng.data.api.SillyTavernRegexSubstitute
+import top.wkbin.zaomeng.data.api.MAX_REGEX_FIND_LENGTH
+import top.wkbin.zaomeng.data.api.MAX_REGEX_REPLACE_LENGTH
+import top.wkbin.zaomeng.data.api.MAX_REGEX_SCRIPTS_PER_CARD
+import top.wkbin.zaomeng.data.api.MAX_REGEX_SCRIPT_NAME_LENGTH
+import top.wkbin.zaomeng.data.api.MAX_REGEX_TRIM_STRINGS
+import top.wkbin.zaomeng.data.api.MAX_REGEX_TRIM_STRING_LENGTH
 import top.wkbin.zaomeng.data.api.ManagedWorldBookEntryDto
 import top.wkbin.zaomeng.data.api.ManagedWorldBooksDto
 import top.wkbin.zaomeng.data.api.SillyTavernPreviewDto
@@ -30,6 +45,7 @@ import top.wkbin.zaomeng.data.api.CARD_CREATOR_NOTES_LIMIT
 import top.wkbin.zaomeng.data.api.CARD_TAG_LIMIT
 import top.wkbin.zaomeng.data.api.CARD_TAG_CHAR_LIMIT
 import top.wkbin.zaomeng.data.api.WorldBookTestContext
+import top.wkbin.zaomeng.data.api.WorldBookCharacterFilter
 import top.wkbin.zaomeng.data.api.WorldBookInjectionPosition
 import top.wkbin.zaomeng.data.api.WorldBookInjectionRole
 import top.wkbin.zaomeng.data.api.WorldBookEntryPlacement
@@ -44,6 +60,10 @@ import kotlin.random.Random
 /** Interchange behavior based on SillyTavern's character-card-parser.js and World Info format. */
 internal class SillyTavernImport(private val storage: StorageService) {
     internal data class Card(val original: JsonObject, val data: JsonObject)
+    internal data class WorldBookCharacterFilterContext(
+        val names: Set<String> = emptySet(),
+        val tags: Set<String> = emptySet(),
+    )
     fun importCard(bytes: ByteArray, png: Boolean): JsonObject {
         val card = validatedCard(bytes, png)
         val data = card.data
@@ -114,6 +134,7 @@ internal class SillyTavernImport(private val storage: StorageService) {
             recursionEnabled = current.book.isRecursionEnabled(),
             entries = loreEntries(current.book).mapIndexed { index, entry ->
                 val embedded = current.source == CHARACTER_SOURCE
+                val extensions = entry["extensions"] as? JsonObject
                 val position = entry.lorePlacementField("position", embedded).supportedPosition()
                 val triggers = entry.generationTriggers()
                 val knownTriggers = WorldBookGenerationType.entries.filter { it.sillyTavernId in triggers }
@@ -127,6 +148,9 @@ internal class SillyTavernImport(private val storage: StorageService) {
                     secondaryKeywords = entry.keys("keysecondary", "secondary_keys"),
                     comment = entry.string("comment").take(120),
                     position = position,
+                    insertionOrder = entry.number("order") ?: entry.number("insertion_order") ?: 0,
+                    triggerProbability = configuredProbability(entry, extensions),
+                    useProbability = (entry.flag("useProbability") ?: extensions?.flag("useProbability")) != false,
                     injectionDepth = entry.injectionDepth(embedded, position),
                     injectionRole = entry.injectionRole(embedded, position),
                     outletName = entry.outletName(embedded, position),
@@ -138,6 +162,7 @@ internal class SillyTavernImport(private val storage: StorageService) {
                     hasUnknownTriggers = triggers.distinct().size > knownTriggers.size,
                     matching = entry.keywordMatching(),
                     ignoreBudget = entry.ignoresBudget(),
+                    characterFilter = entry.characterFilter(extensions),
                 )
             },
         )
@@ -156,6 +181,7 @@ internal class SillyTavernImport(private val storage: StorageService) {
         generationType: WorldBookGenerationType = WorldBookGenerationType.Normal,
         history: List<String> = emptyList(),
         context: WorldBookTestContext = WorldBookTestContext(),
+        activeCharacters: List<String>? = null,
     ): WorldBookTestDto {
         require(text.isNotBlank() && text.length <= 2000) { "请输入 1 至 2000 字符的测试台词。" }
         require(messageCount > 0) { "测试消息数须为正整数。" }
@@ -165,23 +191,49 @@ internal class SillyTavernImport(private val storage: StorageService) {
         require(context.personaDescription.length <= 4000 && context.scenario.length <= 4000) {
             "测试人设和场景各最多 4000 个字符。"
         }
+        if (activeCharacters != null) {
+            require(activeCharacters.size <= 64 && activeCharacters.all { it.trim().length <= 120 && it.none(Char::isISOControl) }) {
+                "模拟在场角色最多 64 个，每个不超过 120 字符。"
+            }
+        }
         val books = readAttachedBooks(runId)
         val embedded = books.firstOrNull { it.source == CHARACTER_SOURCE }?.book
         val standalone = books.firstOrNull { it.source == STANDALONE_SOURCE }?.book
+        val card = books.firstNotNullOfOrNull { it.card } ?: readScanCard(runId)
         val messages = history + text
         val extraScanContext = if (usesScanSources(embedded, standalone)) {
-            val card = books.firstNotNullOfOrNull { it.card } ?: readScanCard(runId)
             scanContext(card, personaDescription = context.personaDescription, scenario = context.scenario)
         } else emptyMap()
+        val characterContext = characterFilterContext(runId, card, activeCharacters)
         val entries = evaluateBooks(
             embedded, standalone, messages, messageCount = maxOf(messageCount, messages.size), generationType = generationType,
             scanContext = extraScanContext,
+            characterContext = characterContext,
         )
         return WorldBookTestDto(
             entries = prioritizeTestResults(entries),
             entryCount = entries.size,
             injectedCount = entries.count { it.status == "injected" },
         )
+    }
+
+    private fun characterFilterContext(
+        runId: String,
+        card: Card?,
+        explicitNames: List<String>? = null,
+    ): WorldBookCharacterFilterContext {
+        val manifest = storage.readRunManifest(runId)
+        val manifestCharacters = (manifest?.get("artifact_index") as? JsonObject)
+            ?.get("characters")?.let { it as? JsonArray }.orEmpty()
+            .mapNotNull { (it as? JsonObject)?.string("name")?.takeIf(String::isNotBlank) }
+        val cardName = card?.data?.string("name")?.takeIf(String::isNotBlank)
+        val names = (explicitNames ?: (listOfNotNull(cardName) + manifestCharacters))
+            .map(String::trim)
+            .filter(String::isNotEmpty)
+            .toSet()
+        val includeCardTags = explicitNames == null || cardName == null || names.any { it.equals(cardName, ignoreCase = true) }
+        val tags = if (includeCardTags) card?.let { cardMetadata(it).tags.toSet() }.orEmpty() else emptySet()
+        return WorldBookCharacterFilterContext(names = names, tags = tags)
     }
 
     fun setEntryEnabled(runId: String, source: String, index: Int, revision: String, enabled: Boolean): ManagedWorldBooksDto =
@@ -199,8 +251,11 @@ internal class SillyTavernImport(private val storage: StorageService) {
         val keywords = validatedEditKeywords(request.keywords)
         val secondaryKeywords = validatedEditKeywords(request.secondaryKeywords)
         val placement = request.placement?.let(::validatedPlacement)
+        val insertionOrder = request.insertionOrder?.also(::validatedInsertionOrder) ?: 100
+        val probability = request.triggerProbability?.also(::validatedProbability)
         val timing = validatedTiming(request.activationDelay, request.sticky, request.cooldown)
         val group = request.group?.let(::validatedGroup)
+        val characterFilter = request.characterFilter?.let(::validatedCharacterFilter)
         require(request.constant || keywords.isNotEmpty()) { "请至少填写一个主关键词。" }
         return updateAttachedBook(runId, source, request.revision) { book ->
             val entries = loreEntries(book)
@@ -224,23 +279,25 @@ internal class SillyTavernImport(private val storage: StorageService) {
                     put("key", keywords)
                     put("keysecondary", secondaryKeywords)
                     put("disable", false)
-                    put("order", 100)
+                    put("order", insertionOrder)
                     put("position", 0)
                 } else {
                     put("id", id)
                     put("keys", keywords)
                     put("secondary_keys", secondaryKeywords)
                     put("enabled", true)
-                    put("insertion_order", 100)
+                    put("insertion_order", insertionOrder)
                     put("position", "before_char")
                 }
             }
             val embedded = source == CHARACTER_SOURCE
             val placed = placement?.let { defaults.withPlacement(it, embedded) } ?: defaults
             val entry = placed.withTiming(timing, embedded).withGroup(group, embedded)
+                .withProbability(probability, request.useProbability, embedded)
                 .withGenerationTriggers(request.triggers, embedded)
                 .withKeywordMatching(request.matching, embedded)
                 .withIgnoreBudget(request.ignoreBudget, embedded)
+                .withCharacterFilter(characterFilter, embedded)
             val updatedEntries = if (original == null) JsonArray(entries + entry)
             else JsonObject(original + (id.toString() to entry))
             JsonObject(book + ("entries" to updatedEntries))
@@ -251,8 +308,10 @@ internal class SillyTavernImport(private val storage: StorageService) {
         require(
             request.comment != null || request.content != null || request.keywords != null ||
                 request.secondaryKeywords != null || request.constant != null || request.placement != null ||
+                request.insertionOrder != null || request.triggerProbability != null || request.useProbability != null ||
                 request.activationDelay != null || request.sticky != null || request.cooldown != null ||
-                request.group != null || request.triggers != null || request.matching != null || request.ignoreBudget != null,
+                request.group != null || request.triggers != null || request.matching != null ||
+                request.ignoreBudget != null || request.characterFilter != null,
         ) {
             "请至少修改一项。"
         }
@@ -261,8 +320,11 @@ internal class SillyTavernImport(private val storage: StorageService) {
         val keywords = request.keywords?.let(::validatedEditKeywords)
         val secondaryKeywords = request.secondaryKeywords?.let(::validatedEditKeywords)
         val placement = request.placement?.let(::validatedPlacement)
+        val insertionOrder = request.insertionOrder?.also(::validatedInsertionOrder)
+        val probability = request.triggerProbability?.also(::validatedProbability)
         val timing = validatedTiming(request.activationDelay, request.sticky, request.cooldown)
         val group = request.group?.let(::validatedGroup)
+        val characterFilter = request.characterFilter?.let(::validatedCharacterFilter)
         return updateEntry(runId, source, index, request.revision) { entry ->
             if (request.constant == false && entry.flag("constant") == true) {
                 val hasKeywords = keywords?.isNotEmpty() ?: entry.keys("key", "keys").isNotEmpty()
@@ -272,6 +334,10 @@ internal class SillyTavernImport(private val storage: StorageService) {
             comment?.let { updated["comment"] = JsonPrimitive(it) }
             content?.let { updated["content"] = JsonPrimitive(it) }
             request.constant?.let { updated["constant"] = JsonPrimitive(it) }
+            insertionOrder?.let { order ->
+                if (source == STANDALONE_SOURCE || "order" in entry) updated["order"] = JsonPrimitive(order)
+                if (source == CHARACTER_SOURCE || "insertion_order" in entry) updated["insertion_order"] = JsonPrimitive(order)
+            }
             fun writeKeywords(native: String, embedded: String, values: JsonArray) {
                 if (source == STANDALONE_SOURCE || native in entry) updated[native] = values
                 if (source == CHARACTER_SOURCE || embedded in entry) updated[embedded] = values
@@ -282,10 +348,34 @@ internal class SillyTavernImport(private val storage: StorageService) {
             val embedded = source == CHARACTER_SOURCE
             val placed = placement?.let { result.withPlacement(it, embedded) } ?: result
             placed.withTiming(timing, embedded).withGroup(group, embedded)
+                .withProbability(probability, request.useProbability, embedded)
                 .withGenerationTriggers(request.triggers, embedded)
                 .withKeywordMatching(request.matching, embedded)
                 .withIgnoreBudget(request.ignoreBudget, embedded)
+                .withCharacterFilter(characterFilter, embedded)
         }
+    }
+
+    private fun JsonObject.withProbability(
+        probability: Double?,
+        useProbability: Boolean?,
+        embedded: Boolean,
+    ): JsonObject {
+        if (probability == null && useProbability == null) return this
+        val updated = toMutableMap()
+        val extensions = (get("extensions") as? JsonObject).orEmpty().toMutableMap()
+        probability?.let { value ->
+            val primitive = if (value % 1.0 == 0.0) JsonPrimitive(value.toInt()) else JsonPrimitive(value)
+            if (!embedded || "probability" in this) updated["probability"] = primitive
+            if (embedded || "probability" in extensions) extensions["probability"] = primitive
+        }
+        useProbability?.let { value ->
+            val primitive = JsonPrimitive(value)
+            if (!embedded || "useProbability" in this) updated["useProbability"] = primitive
+            if (embedded || "useProbability" in extensions) extensions["useProbability"] = primitive
+        }
+        if (extensions.isNotEmpty()) updated["extensions"] = JsonObject(extensions)
+        return JsonObject(updated)
     }
 
     private fun JsonObject.withIgnoreBudget(ignoreBudget: Boolean?, embedded: Boolean): JsonObject {
@@ -337,6 +427,43 @@ internal class SillyTavernImport(private val storage: StorageService) {
         if (embedded || extensions?.containsKey("triggers") == true) {
             updated["extensions"] = JsonObject(extensions.orEmpty() + ("triggers" to value))
         }
+        return JsonObject(updated)
+    }
+
+    private fun validatedCharacterFilter(filter: WorldBookCharacterFilter): WorldBookCharacterFilter {
+        val names = filter.names.map(String::trim).filter(String::isNotEmpty).distinct()
+        val tags = filter.tags.map(String::trim).filter(String::isNotEmpty).distinct()
+        require(names.size <= 64 && names.all { it.length <= 120 && it.none(Char::isISOControl) }) {
+            "角色过滤最多 64 个名称，每个不超过 120 字符。"
+        }
+        require(tags.size <= 64 && tags.all { it.length <= 64 && it.none(Char::isISOControl) }) {
+            "角色过滤最多 64 个标签，每个不超过 64 字符。"
+        }
+        return WorldBookCharacterFilter(isExclude = filter.isExclude, names = names, tags = tags)
+    }
+
+    private fun JsonObject.withCharacterFilter(
+        filter: WorldBookCharacterFilter?,
+        embedded: Boolean,
+    ): JsonObject {
+        if (filter == null) return this
+        val updated = toMutableMap()
+        val extensions = (get("extensions") as? JsonObject).orEmpty().toMutableMap()
+        val isEmpty = filter.names.isEmpty() && filter.tags.isEmpty() && !filter.isExclude
+        if (isEmpty) {
+            updated.remove("characterFilter")
+            extensions.remove("character_filter")
+        } else {
+            val payload = buildJsonObject {
+                put("isExclude", filter.isExclude)
+                put("names", JsonArray(filter.names.map(::JsonPrimitive)))
+                put("tags", JsonArray(filter.tags.map(::JsonPrimitive)))
+            }
+            if (!embedded || "characterFilter" in this) updated["characterFilter"] = payload
+            if (embedded || "character_filter" in extensions) extensions["character_filter"] = payload
+        }
+        if (extensions.isNotEmpty()) updated["extensions"] = JsonObject(extensions)
+        else updated.remove("extensions")
         return JsonObject(updated)
     }
 
@@ -430,6 +557,14 @@ internal class SillyTavernImport(private val storage: StorageService) {
 
     private fun validatedComment(value: String): String =
         value.trim().also { require(it.length <= 120) { "标题不能超过 120 字符。" } }
+
+    private fun validatedInsertionOrder(value: Int) {
+        require(value in -10_000..100_000) { "插入优先级须为 -10000 至 100000 的整数。" }
+    }
+
+    private fun validatedProbability(value: Double) {
+        require(value.isFinite() && value in 0.0..100.0) { "触发概率须为 0 至 100 之间的数值。" }
+    }
 
     private fun validatedContent(value: String): String =
         value.also { require(it.isNotBlank() && it.length <= 16_000) { "正文须为 1 至 16000 字符。" } }
@@ -541,7 +676,16 @@ internal class SillyTavernImport(private val storage: StorageService) {
 
     fun updateCardMetadata(runId: String, character: String, request: UpdateSillyTavernCardMetadataRequest): SillyTavernCardMetadataDto {
         require(request.revision.isNotBlank()) { "角色卡版本不能为空。" }
-        require(listOf(request.creator, request.creatorNotes, request.characterVersion, request.tags, request.characterNote).any { it != null }) {
+        require(
+            listOf(
+                request.creator,
+                request.creatorNotes,
+                request.characterVersion,
+                request.tags,
+                request.characterNote,
+                request.regexScripts,
+            ).any { it != null },
+        ) {
             "请至少修改一个角色卡字段。"
         }
         require(request.creator.orEmpty().length <= CARD_METADATA_LABEL_LIMIT &&
@@ -555,6 +699,7 @@ internal class SillyTavernImport(private val storage: StorageService) {
             require(note.text.length <= CARD_CHARACTER_NOTE_LIMIT) { "角色注记最多 4000 字符。" }
             require(note.depth in 0..CARD_CHARACTER_NOTE_MAX_DEPTH) { "角色注记深度须为 0 至 10000。" }
         }
+        val normalizedRegexScripts = request.regexScripts?.let(::validatedRegexScripts)
 
         val saved = updateStoredCard(runId) { card, _ ->
             if (card.data.string("name") != character) throw NoSuchElementException("这份书卷没有该角色卡。")
@@ -568,18 +713,57 @@ internal class SillyTavernImport(private val storage: StorageService) {
                 }
                 request.characterVersion?.let { put("character_version", JsonPrimitive(it.trim())) }
                 request.tags?.let { put("tags", JsonArray(it.map(String::trim).distinct().map(::JsonPrimitive))) }
-                request.characterNote?.let { note ->
-                    val extensions = (card.data["extensions"] as? JsonObject).orEmpty()
-                    val updated = JsonObject(characterNote(card.data).orEmpty() + mapOf(
-                        "prompt" to JsonPrimitive(note.text.trim()),
-                        "depth" to JsonPrimitive(note.depth),
-                        "role" to JsonPrimitive(note.role.chatRole),
-                    ))
-                    put("extensions", JsonObject(extensions + ("depth_prompt" to updated)))
+                if (request.characterNote != null || normalizedRegexScripts != null) {
+                    val extensions = (card.data["extensions"] as? JsonObject).orEmpty().toMutableMap()
+                    request.characterNote?.let { note ->
+                        extensions["depth_prompt"] = JsonObject(characterNote(card.data).orEmpty() + mapOf(
+                            "prompt" to JsonPrimitive(note.text.trim()),
+                            "depth" to JsonPrimitive(note.depth),
+                            "role" to JsonPrimitive(note.role.chatRole),
+                        ))
+                    }
+                    normalizedRegexScripts?.let { scripts ->
+                        extensions["regex_scripts"] = serializeSillyTavernRegexScripts(scripts)
+                    }
+                    put("extensions", JsonObject(extensions))
                 }
             })
         }
         return cardMetadata(saved)
+    }
+
+    private fun validatedRegexScripts(scripts: List<SillyTavernRegexScriptDto>): List<SillyTavernRegexScriptDto> {
+        require(scripts.size <= MAX_REGEX_SCRIPTS_PER_CARD) { "每张角色卡最多支持 $MAX_REGEX_SCRIPTS_PER_CARD 条正则脚本。" }
+        return scripts.map { script ->
+            val name = script.scriptName.trim()
+            require(name.length <= MAX_REGEX_SCRIPT_NAME_LENGTH && name.none(Char::isISOControl)) {
+                "脚本名称须为单行且不超过 $MAX_REGEX_SCRIPT_NAME_LENGTH 字符。"
+            }
+            require(script.findRegex.length in 1..MAX_REGEX_FIND_LENGTH) {
+                "查找正则不能为空且不超过 $MAX_REGEX_FIND_LENGTH 字符。"
+            }
+            require(script.replaceString.length <= MAX_REGEX_REPLACE_LENGTH) {
+                "替换内容最多 $MAX_REGEX_REPLACE_LENGTH 字符。"
+            }
+            require(script.trimStrings.size <= MAX_REGEX_TRIM_STRINGS &&
+                script.trimStrings.all { it.length <= MAX_REGEX_TRIM_STRING_LENGTH }
+            ) {
+                "修剪词条最多 $MAX_REGEX_TRIM_STRINGS 个，每个不超过 $MAX_REGEX_TRIM_STRING_LENGTH 字符。"
+            }
+            require(script.substituteRegex in SillyTavernRegexSubstitute.NONE..SillyTavernRegexSubstitute.ESCAPED) {
+                "未知的宏替换模式。"
+            }
+            script.minDepth?.let { require(it >= -1) { "最小深度须为 -1 或非负整数。" } }
+            script.maxDepth?.let { require(it >= 0) { "最大深度须为非负整数。" } }
+            if (script.substituteRegex == SillyTavernRegexSubstitute.NONE) {
+                require(isValidSillyTavernRegexPattern(script.findRegex)) { "正则表达式语法无效：${script.findRegex.take(40)}" }
+            }
+            script.copy(
+                id = script.id.trim().ifBlank { randomUuid() },
+                scriptName = name,
+                placement = script.placement.distinct(),
+            )
+        }
     }
 
     private fun updateStoredCard(runId: String, transform: (Card, ByteArray) -> JsonObject): Card {
@@ -641,24 +825,35 @@ internal class SillyTavernImport(private val storage: StorageService) {
             readAttachedBook(it, STANDALONE_SOURCE)
         }
         val name = card?.data?.string("name").orEmpty()
+        val regexScripts = card?.let { cardRegexScripts(it.data) }.orEmpty()
         val tested = testText?.let {
-            val context = if (usesScanSources(book)) scanContext(card ?: targetRunId?.let(::readScanCard)) else emptyMap()
-            if (worldBook) evaluateBooks(null, book, listOf(it), scanContext = context)
-            else evaluateBooks(book, null, listOf(it), scanContext = context)
+            val scanCard = card ?: targetRunId?.let(::readScanCard)
+            val context = if (usesScanSources(book)) scanContext(scanCard) else emptyMap()
+            val characterContext = when {
+                card != null -> WorldBookCharacterFilterContext(
+                    names = setOfNotNull(name.takeIf(String::isNotBlank)),
+                    tags = cardMetadata(card).tags.toSet(),
+                )
+                targetRunId != null -> characterFilterContext(targetRunId, scanCard)
+                else -> null
+            }
+            if (worldBook) evaluateBooks(null, book, listOf(it), scanContext = context, characterContext = characterContext)
+            else evaluateBooks(book, null, listOf(it), scanContext = context, characterContext = characterContext)
         }
         return SillyTavernPreviewDto(
             characterName = name,
             format = if (worldBook) "world_book" else card?.original?.string("spec").orEmpty().ifBlank { "legacy" },
             hasAvatar = png,
-            greeting = card?.let { greeting(it, name, "你") }.orEmpty(),
+            greeting = card?.let { greeting(it, name, "你", pickSeed = name, randomSeed = name) }.orEmpty(),
             alternateGreetingCount = card?.let { cardGreetings(it).options.count { option -> option.index > 0 } } ?: 0,
+            regexScriptCount = regexScripts.size,
             mappedFields = card?.let { profileFields(it.data).keys.toList() }.orEmpty(),
             bookName = book?.string("name")?.take(120).orEmpty(),
             entryCount = entries.size,
             previousBookName = previous?.book?.string("name")?.take(120),
             previousEntryCount = previous?.book?.let { loreEntries(it).size },
             previousBookRevision = targetRunId?.let { previous?.revision.orEmpty() },
-            unsupportedRules = unsupportedRules(entries, book, embedded = !worldBook),
+            unsupportedRules = unsupportedRules(entries, book, embedded = !worldBook, regexScripts = regexScripts),
             testedEntries = tested?.let(::prioritizeTestResults),
             injectedCount = tested?.count { it.status == "injected" } ?: 0,
         )
@@ -773,8 +968,40 @@ internal class SillyTavernImport(private val storage: StorageService) {
                     role = sillyTavernInjectionRole(characterNote?.get("role")),
                 ),
                 characterNoteTruncated = characterNoteText.length > CARD_CHARACTER_NOTE_LIMIT,
+                regexScripts = cardRegexScripts(data),
             )
         }
+
+        internal fun cardRegexScripts(data: JsonObject): List<SillyTavernRegexScriptDto> =
+            parseSillyTavernRegexScripts(data["extensions"] as? JsonObject)
+
+        internal fun cardTalkativeness(data: JsonObject): Double? {
+            val raw = ((data["extensions"] as? JsonObject)?.get("talkativeness") ?: data["talkativeness"]) as? JsonPrimitive
+                ?: return null
+            val numeric = raw.doubleOrNull ?: raw.contentOrNull?.trim()?.toDoubleOrNull() ?: return null
+            return numeric.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
+        }
+
+        internal fun cardMacroContext(
+            data: JsonObject,
+            character: String = data.string("name"),
+            user: String = "你",
+            persona: String = "",
+            pickSeed: String? = null,
+            randomSeed: String? = null,
+        ): SillyTavernMacroContext = SillyTavernMacroContext(
+            character = character,
+            user = user,
+            persona = persona,
+            description = data.string("description"),
+            personality = data.string("personality"),
+            scenario = data.string("scenario"),
+            charVersion = data.string("character_version"),
+            creatorNotes = data.string("creator_notes").ifBlank { data.string("creatorcomment") },
+            charDepthPrompt = characterNoteText(characterNote(data)),
+            randomSeed = randomSeed,
+            pickSeed = pickSeed,
+        )
 
         private fun metadataRevision(card: Card): String = card.original.toString().encodeToByteArray().toByteString().sha256().hex()
 
@@ -805,11 +1032,36 @@ internal class SillyTavernImport(private val storage: StorageService) {
             return CardGreetingsDto(card.data.string("name"), options, revision, next)
         }
 
-        internal fun greeting(card: Card, character: String, user: String, index: Int = 0): String {
+        internal fun greeting(
+            card: Card,
+            character: String,
+            user: String,
+            index: Int = 0,
+            persona: String = "",
+            pickSeed: String? = null,
+            randomSeed: String? = null,
+        ): String {
             val options = cardGreetings(card)
             if (options.character != character) return ""
             val text = options.options.firstOrNull { it.index == index }?.text.orEmpty()
-            return cardText(text, character, 4000, user)
+            if (text.isEmpty()) return ""
+            val data = card.data
+            val macroContext = cardMacroContext(
+                data = data,
+                character = character,
+                user = user,
+                persona = persona,
+                pickSeed = pickSeed,
+                randomSeed = randomSeed,
+            )
+            val expanded = expandSillyTavernMacros(text, macroContext)
+            return applySillyTavernRegexScripts(
+                rawString = expanded,
+                scripts = cardRegexScripts(data),
+                placement = SillyTavernRegexPlacement.AI_OUTPUT,
+                macroContext = macroContext,
+                depth = 0,
+            ).take(4000)
         }
 
         internal fun embeddedBook(card: Card, participants: List<String>): JsonObject? =
@@ -876,6 +1128,7 @@ internal class SillyTavernImport(private val storage: StorageService) {
             timing: WorldBookTiming? = null,
             generationType: WorldBookGenerationType = WorldBookGenerationType.Normal,
             scanContext: Map<WorldBookScanSource, String> = emptyMap(),
+            characterContext: WorldBookCharacterFilterContext? = null,
         ): List<WorldBookMatchDto> {
             val slots = availableSlots.coerceIn(0, 4)
             val scan = messages.takeLast(MAX_SCAN_DEPTH).map { it.takeLast(2000) }
@@ -909,7 +1162,7 @@ internal class SillyTavernImport(private val storage: StorageService) {
                     val mayUseSlot = collectDiagnostics || hasGroups || candidate.ignoreBudget || ordinarySelected < slots
                     mayUseSlot && (depth == 0 || candidate.canReceiveRecursion && candidate.delayLevel <= level &&
                         results[candidate.index]?.status in recursionCandidateStatuses)
-                }.map { it.match(scan, recursiveText, depth, messageCount, generationType, scanContext) }
+                }.map { it.match(scan, recursiveText, depth, messageCount, generationType, scanContext, characterContext) }
                 val candidates = if (hasGroups) {
                     val eligible = matching.onEach { results[it.candidate.index] = it.match }
                         .filter { it.match.status == "injected" }.toList()
@@ -1050,6 +1303,7 @@ internal class SillyTavernImport(private val storage: StorageService) {
             private val extensions = entry["extensions"] as? JsonObject
             private val matching = entry.keywordMatching()
             private val triggers = entry.generationTriggers()
+            private val characterFilter = entry.characterFilter(extensions)
             val group = entry.groupSettings()
             val groups = groupNames(group?.names.orEmpty())
             val timedEntry = timing?.let {
@@ -1079,11 +1333,19 @@ internal class SillyTavernImport(private val storage: StorageService) {
                 (entry.flag("excludeRecursion") ?: extensions?.flag("exclude_recursion")) != true
             val canPropagate = recursionEnabled &&
                 (entry.flag("preventRecursion") ?: extensions?.flag("prevent_recursion")) != true
+            private val primaryKeys = entry.keys("key", "keys")
+            private val secondaryKeys = entry.keys("keysecondary", "secondary_keys")
+            private val compiledRegexes: Map<String, CompiledWorldRegex?> =
+                (primaryKeys + secondaryKeys).asSequence()
+                    .filter { it.startsWith('/') }
+                    .distinct()
+                    .associateWith(::compileRegexKey)
 
             fun match(
                 scan: List<String>, recursiveText: List<String>, depth: Int, messageCount: Int,
                 generationType: WorldBookGenerationType,
                 scanContext: Map<WorldBookScanSource, String>,
+                characterContext: WorldBookCharacterFilterContext? = null,
             ): LoreHit {
                 val sensitive = matching.caseSensitive ?: false
                 val wholeWords = matching.wholeWords ?: book?.flag("match_whole_words") ?: false
@@ -1091,7 +1353,12 @@ internal class SillyTavernImport(private val storage: StorageService) {
                 val start = (scan.size - scanDepth.coerceIn(0, MAX_SCAN_DEPTH)).coerceAtLeast(0)
                 val extraTexts = if (scanDepth > 0) matching.sources.mapNotNull(scanContext::get) else emptyList()
                 fun matches(key: String): Boolean {
-                    if (key.startsWith("/")) return false
+                    val regex = compiledRegexes[key]
+                    if (regex != null) {
+                        return (start until scan.size).any { regex.matches(scan[it]) } ||
+                            extraTexts.any { regex.matches(it) } ||
+                            (depth > 0 && recursiveText.any { regex.matches(it) })
+                    }
                     val useBoundaries = wholeWords && key.none(Char::isWhitespace)
                     return (start until scan.size).any { matchesLiteral(scan[it], key, sensitive, useBoundaries) } ||
                         extraTexts.any { matchesLiteral(it, key, sensitive, useBoundaries) } ||
@@ -1102,25 +1369,26 @@ internal class SillyTavernImport(private val storage: StorageService) {
                 val waitingForRecursion = depth == 0 && delayLevel > 0 && !stickyActive
                 val coolingDown = phase == WorldBookTiming.Phase.Cooldown
                 val differentGeneration = triggers.isNotEmpty() && generationType.sillyTavernId !in triggers
+                val characterFiltered = characterContext != null && characterFilter != null &&
+                    !passesCharacterFilter(characterFilter, characterContext)
                 val forced = loreContent.forceActivation
                 val suppressed = loreContent.suppressActivation && !forced
                 val primaryHits = if (disabled || suppressed || ((constant || forced) && groups.isEmpty()) || stickyActive ||
-                    content.isBlank() || differentGeneration || delayed || coolingDown || waitingForRecursion
+                    content.isBlank() || differentGeneration || characterFiltered || delayed || coolingDown || waitingForRecursion
                 ) {
                     emptyList()
                 } else {
-                    entry.keys("key", "keys").filter(::matches)
+                    primaryKeys.filter(::matches)
                 }
-                val secondary = entry.keys("keysecondary", "secondary_keys")
-                val useSecondary = matching.useSecondary && secondary.isNotEmpty()
+                val useSecondary = matching.useSecondary && secondaryKeys.isNotEmpty()
                 val secondaryHits = if ((useSecondary || groups.isNotEmpty()) && primaryHits.isNotEmpty()) {
-                    secondary.filter(::matches)
+                    secondaryKeys.filter(::matches)
                 } else emptyList()
                 val logic = matching.secondaryLogic
                 val passesSecondary = !useSecondary || when (logic) {
-                    WorldBookSecondaryLogic.NotAll -> secondaryHits.size < secondary.size
+                    WorldBookSecondaryLogic.NotAll -> secondaryHits.size < secondaryKeys.size
                     WorldBookSecondaryLogic.NotAny -> secondaryHits.isEmpty()
-                    WorldBookSecondaryLogic.AndAll -> secondaryHits.size == secondary.size
+                    WorldBookSecondaryLogic.AndAll -> secondaryHits.size == secondaryKeys.size
                     WorldBookSecondaryLogic.AndAny -> secondaryHits.isNotEmpty()
                 }
                 val probability = triggerProbability(entry, extensions)
@@ -1134,6 +1402,7 @@ internal class SillyTavernImport(private val storage: StorageService) {
                     disabled -> "disabled"
                     content.isBlank() || emptyExample -> "empty"
                     differentGeneration -> "generation_type"
+                    characterFiltered -> "character_filtered"
                     delayed -> "activation_delay"
                     coolingDown -> "cooldown"
                     waitingForRecursion -> "recursion_only"
@@ -1162,7 +1431,7 @@ internal class SillyTavernImport(private val storage: StorageService) {
                     forcedActivation = forced && status == "injected",
                 )
                 val secondaryScore = if (logic == WorldBookSecondaryLogic.AndAny ||
-                    logic == WorldBookSecondaryLogic.AndAll && secondaryHits.size == secondary.size
+                    logic == WorldBookSecondaryLogic.AndAll && secondaryHits.size == secondaryKeys.size
                 ) secondaryHits.size else 0
                 return LoreHit(this, match, primaryHits.size + secondaryScore)
             }
@@ -1184,13 +1453,68 @@ internal class SillyTavernImport(private val storage: StorageService) {
             timing: WorldBookTiming? = null,
             generationType: WorldBookGenerationType = WorldBookGenerationType.Normal,
             scanContext: Map<WorldBookScanSource, String> = emptyMap(),
+            characterContext: WorldBookCharacterFilterContext? = null,
         ): List<WorldBookMatchDto> {
             val embeddedEntries = embedded?.let(::loreEntries).orEmpty()
             val standaloneEntries = standalone?.let(::loreEntries).orEmpty()
             return evaluateLore(
                 embeddedEntries + standaloneEntries, messages, embeddedEntries.size, availableSlots,
                 embedded, standalone, collectDiagnostics, probabilitySeed, messageCount, timing, generationType, scanContext,
+                characterContext,
             )
+        }
+
+        private fun passesCharacterFilter(
+            filter: WorldBookCharacterFilter,
+            context: WorldBookCharacterFilterContext,
+        ): Boolean {
+            if (filter.names.isNotEmpty()) {
+                val nameMatched = filter.names.any { raw ->
+                    val stem = raw.removeImageExtension()
+                    context.names.any { active ->
+                        active.equals(raw, ignoreCase = true) || active.equals(stem, ignoreCase = true)
+                    }
+                }
+                val excludedByName = if (filter.isExclude) nameMatched else !nameMatched
+                if (excludedByName) return false
+            }
+            if (filter.tags.isNotEmpty()) {
+                val tagMatched = filter.tags.any { target ->
+                    context.tags.any { tag -> tag.equals(target, ignoreCase = true) }
+                }
+                val excludedByTag = if (filter.isExclude) tagMatched else !tagMatched
+                if (excludedByTag) return false
+            }
+            return true
+        }
+
+        private fun String.removeImageExtension(): String {
+            val lower = lowercase()
+            for (ext in listOf(".png", ".webp", ".jpg", ".jpeg")) {
+                if (lower.endsWith(ext) && length > ext.length) return dropLast(ext.length)
+            }
+            return this
+        }
+
+        private fun JsonObject.characterFilter(extensions: JsonObject?): WorldBookCharacterFilter? {
+            val raw = ((get("characterFilter") ?: get("character_filter"))
+                ?: (extensions?.get("character_filter") ?: extensions?.get("characterFilter"))) as? JsonObject
+                ?: return null
+            val isExclude = (raw.flag("isExclude") ?: raw.flag("is_exclude")) == true
+            val names = (raw["names"] as? JsonArray).orEmpty().asSequence()
+                .mapNotNull { (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content?.trim() }
+                .filter { it.length in 1..120 }
+                .distinct()
+                .take(64)
+                .toList()
+            val tags = (raw["tags"] as? JsonArray).orEmpty().asSequence()
+                .mapNotNull { (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.content?.trim() }
+                .filter { it.length in 1..64 }
+                .distinct()
+                .take(64)
+                .toList()
+            if (!isExclude && names.isEmpty() && tags.isEmpty()) return null
+            return WorldBookCharacterFilter(isExclude = isExclude, names = names, tags = tags)
         }
 
         private fun JsonObject.activationDelay(): Int = timingValue("delay")
@@ -1263,6 +1587,49 @@ internal class SillyTavernImport(private val storage: StorageService) {
         private fun JsonObject.scansSource(extensions: JsonObject?, source: WorldBookScanSource): Boolean =
             (flag(source.nativeField) ?: extensions?.flag(source.embeddedField)) == true
 
+        private data class CompiledWorldRegex(val regex: Regex, val sticky: Boolean) {
+            fun matches(text: String): Boolean =
+                if (sticky) regex.matchAt(text, 0) != null else regex.containsMatchIn(text)
+        }
+
+        private fun parseRegexDelimiter(input: String): Pair<String, String>? {
+            if (!input.startsWith('/')) return null
+            val lastSlash = input.lastIndexOf('/')
+            if (lastSlash <= 1) return null
+            val flags = input.substring(lastSlash + 1)
+            if (flags.any { it !in "gimsuy" } || flags.toSet().size != flags.length) return null
+            val rawPattern = input.substring(1, lastSlash)
+            val unescaped = StringBuilder(rawPattern.length)
+            var index = 0
+            while (index < rawPattern.length) {
+                val ch = rawPattern[index]
+                if (ch == '\\') {
+                    if (index + 1 >= rawPattern.length) return null
+                    val next = rawPattern[index + 1]
+                    if (next == '/') unescaped.append('/') else unescaped.append('\\').append(next)
+                    index += 2
+                } else if (ch == '/') {
+                    return null
+                } else {
+                    unescaped.append(ch)
+                    index++
+                }
+            }
+            return unescaped.toString() to flags
+        }
+
+        private fun compileRegexKey(input: String): CompiledWorldRegex? {
+            val (pattern, flags) = parseRegexDelimiter(input) ?: return null
+            val options = buildSet {
+                if ('i' in flags) add(RegexOption.IGNORE_CASE)
+                if ('m' in flags) add(RegexOption.MULTILINE)
+                if ('s' in flags) add(RegexOption.DOT_MATCHES_ALL)
+            }
+            return runCatching {
+                CompiledWorldRegex(Regex(pattern, options), sticky = 'y' in flags)
+            }.getOrNull()
+        }
+
         // SillyTavern applies JavaScript-style word boundaries to single-word literal keys.
         // Phrases with spaces still use a substring match.
         private fun matchesLiteral(text: String, key: String, sensitive: Boolean, wholeWords: Boolean): Boolean {
@@ -1295,9 +1662,22 @@ internal class SillyTavernImport(private val storage: StorageService) {
                     .thenBy { it.recursionDepth },
             ).take(50)
 
-        private fun unsupportedRules(entries: List<JsonObject>, book: JsonObject?, embedded: Boolean): List<String> = buildList {
-            if (entries.any { entry -> (entry.keys("key", "keys") + entry.keys("keysecondary", "secondary_keys")).any { it.startsWith('/') } }) {
-                add("正则关键词")
+        private fun unsupportedRules(
+            entries: List<JsonObject>,
+            book: JsonObject?,
+            embedded: Boolean,
+            regexScripts: List<SillyTavernRegexScriptDto> = emptyList(),
+        ): List<String> = buildList {
+            if (entries.any { entry ->
+                (entry.keys("key", "keys") + entry.keys("keysecondary", "secondary_keys"))
+                    .any { parseRegexDelimiter(it) != null && compileRegexKey(it) == null }
+            }) {
+                add("无法解析的正则关键词")
+            }
+            if (regexScripts.any {
+                !it.disabled && it.substituteRegex == SillyTavernRegexSubstitute.NONE && !isValidSillyTavernRegexPattern(it.findRegex)
+            }) {
+                add("无法解析的正则脚本")
             }
             fun anyEntry(predicate: (JsonObject, JsonObject) -> Boolean) =
                 entries.any { predicate(it, (it["extensions"] as? JsonObject) ?: JsonObject(emptyMap())) }
@@ -1339,7 +1719,8 @@ internal fun JsonElement?.supportedPosition(): WorldBookInjectionPosition? = whe
 
 internal fun JsonObject.outletName(embedded: Boolean, position: WorldBookInjectionPosition?): String? =
     if (position == WorldBookInjectionPosition.Outlet) {
-        (lorePlacementField("outletName", embedded) as? JsonPrimitive)?.takeIf { it.isString }
+        ((lorePlacementField("outletName", embedded) ?: lorePlacementField("outlet_name", embedded)) as? JsonPrimitive)
+            ?.takeIf { it.isString }
             ?.content?.trim()?.takeIf { it.isValidSillyTavernOutletName() }
     } else null
 

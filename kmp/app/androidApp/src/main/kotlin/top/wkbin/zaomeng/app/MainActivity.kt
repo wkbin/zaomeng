@@ -1,3 +1,4 @@
+
 package top.wkbin.zaomeng.app
 
 import android.content.Intent
@@ -32,6 +33,7 @@ import top.wkbin.zaomeng.data.update.AppUpdateDownloadState
 import top.wkbin.zaomeng.data.update.AppUpdateDownloadStatus
 import top.wkbin.zaomeng.data.update.AppUpdateUiState
 import top.wkbin.zaomeng.feature.update.AppUpdateDialog
+import kotlin.time.Duration.Companion.milliseconds
 
 /** Android 入口：渲染共享 UI，并驱动平台能力（更新检查/下载、内容声明、通知深链）。 */
 class MainActivity : ComponentActivity() {
@@ -50,7 +52,7 @@ class MainActivity : ComponentActivity() {
         // 首帧主题需要同步值；读取加上限时兜底，避免 DataStore 首次读盘卡住主线程。
         val initialPreferences = runCatching {
             runBlocking {
-                withTimeoutOrNull(400) {
+                withTimeoutOrNull(400.milliseconds) {
                     GlobalContext.get().get<AppPreferencesRepository>().currentPreferences()
                 }
             }

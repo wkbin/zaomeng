@@ -868,6 +868,9 @@ class ChatViewModel(
 
     fun updateAuthorNote(note: AuthorNoteDto) = toolsDelegate.updateAuthorNote(note)
 
+    fun updateGroupSettings(settings: top.wkbin.zaomeng.data.api.GroupChatSettingsDto) =
+        toolsDelegate.updateGroupSettings(settings)
+
     fun setMainlineEventLocked(turnId: String, locked: Boolean) =
         toolsDelegate.setMainlineEventLocked(turnId, locked)
 

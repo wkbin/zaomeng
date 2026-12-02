@@ -134,7 +134,7 @@ internal fun MessageContextMenu(
         if (canRegenerate) {
             add(
                 DropdownItem(
-                    text = "重新生成",
+                    text = "生成修正分支",
                     enabled = actionsEnabled,
                     icon = { modifier ->
                         Icon(COUIIcons.Reset, contentDescription = null, modifier = modifier)

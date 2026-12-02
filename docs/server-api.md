@@ -152,11 +152,11 @@ Authorization: Bearer <token>
 
 在线书库导入时，`library_package` 可携带 `id`、`title`、`version`、`download_url`、`sha256`。
 
-SillyTavern 角色卡支持传统 JSON、V2/V3 JSON 和带 `chara`/`ccv3` 元数据的 PNG。导入会创建新的可用书卷并保留卡内世界书。在未指定场景的单人「加入对话」模式中，默认使用角色卡首句，也可选择备用开场。预览返回可选的 `alternate_greeting_count`。
+SillyTavern 角色卡支持传统 JSON、V2/V3 JSON 和带 `chara`/`ccv3` 元数据的 PNG。导入会创建新的可用书卷并保留卡内世界书。在未指定场景的单人「加入对话」模式中，默认使用角色卡首句，也可选择备用开场。预览返回可选的 `alternate_greeting_count` 与 `regex_script_count`，并在静态正则表达式语法无效时提示 `无法解析的正则脚本`。
 
-导入角色卡的单人入场对话注入角色描述、性格、场景、玩家人设和对话示例，并展开 `{{char}}`、`{{user}}`。角色卡 `system_prompt` 可替换默认创作目标，`{{original}}` 可引用该目标。最近的用户和角色消息以各自的角色发送，`post_history_instructions` 随后注入。模型回复仍采用造梦的 NDJSON 协议。
+导入角色卡的单人入场对话注入角色描述、性格、场景、玩家人设和对话示例。开场、世界书条目、作者注释和角色卡文本统一展开常见 SillyTavern 宏：`<USER>`、`<CHAR>`/`<BOT>`、`<GROUP>`/`<CHARIFNOTGROUP>`、`{{char}}`、`{{user}}`、`{{persona}}`、`{{description}}`、`{{personality}}`、`{{scenario}}`、`{{char_version}}`/`{{charVersion}}`、`{{creatorNotes}}`、`{{charDepthPrompt}}`、`{{group}}`、`{{groupNotMuted}}`、`{{notChar}}`、`{{lastMessage}}`、`{{lastUserMessage}}`、`{{lastCharMessage}}`、`{{isodate}}`、`{{isotime}}`、`{{date}}`、`{{time}}`、`{{weekday}}`、`{{newline}}`、`{{trim}}`、`{{noop}}`、`{{// 注释}}`、`{{reverse:...}}`、`{{random:...}}`、`{{pick:...}}` 和 `{{roll ...}}`；其中 `{{random}}` 与 `{{roll}}` 在同一回合重试时保持稳定。卡内 `extensions.regex_scripts` 按作用域执行：开场和模型输出运行 `AI_OUTPUT`（`2`）与思考过程 `REASONING`（`6`），用户输入运行 `USER_INPUT`（`1`），世界书条目在提示词构建阶段运行 `WORLD_INFO`（`5`）；同时区分永久改写、`prompt_only`（仅提示词阶段）与 `markdown_only`（仅通过 `display_message` 返回显示文本，不修改持久化的原始 `message`）。角色卡 `system_prompt` 可替换默认创作目标，`{{original}}` 可引用该目标。最近的用户和角色消息以各自的角色发送，`post_history_instructions` 随后注入。模型回复仍采用造梦的 NDJSON 协议。
 
-独立 JSON 世界书必须传 `target_run_id`，会替换该书卷之前挂载的独立世界书。世界书支持禁用、常驻、主次关键词、优先级、区分大小写和整词匹配。扫描包含当前输入，默认 6 条，条目设置可覆盖书级设置，上限 32 条；深度为 0 时跳过对话和额外来源的直接扫描。整词匹配对含空白的短语仍按字面子串匹配。JSON 数据上限为 1 MB，PNG 文件上限为 5 MB。
+独立 JSON 世界书必须传 `target_run_id`，会替换该书卷之前挂载的独立世界书。世界书支持禁用、常驻、主次关键词（含 `/pattern/flags` 正则，支持 `g`、`i`、`m`、`s`、`u`、`y` 标志并覆盖大小写与整词开关；格式无效时回退为字面匹配）、优先级、区分大小写和整词匹配。扫描包含当前输入，默认 6 条，条目设置可覆盖书级设置，上限 32 条；深度为 0 时跳过对话和额外来源的直接扫描。整词匹配对含空白的短语仍按字面子串匹配。JSON 数据上限为 1 MB，PNG 文件上限为 5 MB。
 
 世界书条目的 `position` 支持角色定义前（`0` 或 `before_char`）与角色定义后（`1` 或 `after_char`）。卡内条目优先读 `extensions.position`，独立世界书优先读顶层字段。先按现有优先级和预算选择条目，再按插入顺序从低到高排列各位置内的文本。未指定位置的条目继续进入普通世界设定上下文，未识别的位置同样使用该回退并在导入预览提示。
 
@@ -194,7 +194,7 @@ SillyTavern 角色卡支持传统 JSON、V2/V3 JSON 和带 `chara`/`ccv3` 元数
 |---|---|---|---|
 | GET | `/api/web/runs/{run_id}/world-books` | 无 | `200 ManagedWorldBooksDto`，包含来源、版本、条目和 `recursion_enabled` |
 | GET | `/api/web/runs/{run_id}/world-books/{source}/export` | 来源为 `character_book` 或 `world_book` | `200` SillyTavern 独立世界书 JSON 附件；来源不存在为 `404` |
-| POST | `/api/web/runs/{run_id}/world-books/test` | `{"text":"测试台词","history":[],"message_count":1,"generation_type":"normal"}`，仅台词必填 | `200 WorldBookTestDto`，用已挂载的世界书试触发，最多返回 50 个条目结果；每项的 `source` 标明是 `character_book` 还是 `world_book` |
+| POST | `/api/web/runs/{run_id}/world-books/test` | `{"text":"测试台词","history":[],"message_count":1,"generation_type":"normal","active_characters":null}`，仅台词必填 | `200 WorldBookTestDto`，用已挂载的世界书试触发，最多返回 50 个条目结果；每项的 `source` 标明是 `character_book` 还是 `world_book` |
 | PATCH | `/api/web/runs/{run_id}/world-books/{source}/entries/{index}` | `{"revision":"…","enabled":false}`；来源为 `character_book` 或 `world_book`，序号从 0 开始 | `200 ManagedWorldBooksDto`；书或条目不存在为 `404` |
 | PATCH | `/api/web/runs/{run_id}/world-books/{source}/entries/{index}/content` | `revision` 必填，且至少传一项条目设置 | `200 ManagedWorldBooksDto`；内容无效为 `400`，书或条目不存在为 `404`，版本过期为 `409` |
 | POST | `/api/web/runs/{run_id}/world-books/{source}/entries` | 必填 `revision`、`content`、`keywords`；其余条目设置可选 | `200 ManagedWorldBooksDto`；内容无效或超过条目上限为 `400`，世界书不存在为 `404`，版本过期为 `409` |
@@ -210,7 +210,11 @@ SillyTavern 角色卡支持传统 JSON、V2/V3 JSON 和带 `chara`/`ccv3` 元数
 
 新增、编辑和列表支持 `triggers`，值为生成类型 ID 数组。编辑时省略会保留原值，传入空数组可清除限制。列表通过 `has_unknown_triggers` 标明原文件是否包含未知类型，未知类型不参与匹配，编辑其他字段时会随原文件保留。
 
+新增、编辑和列表支持 `insertion_order`（整数，范围 `-10000` 至 `100000`，新增默认 `100`）、`trigger_probability`（`0` 至 `100` 的触发概率百分比）和 `use_probability`（布尔开关，关闭时跳过概率筛选）。编辑时省略会保留原值。独立世界书导出使用 `order`、`probability` 和 `useProbability`，卡内世界书使用 `insertion_order` 及 `extensions` 下的概率字段。
+
 新增、编辑、列表和匹配结果支持布尔字段 `ignore_budget`，默认关闭。编辑时省略会保留原值。独立世界书导出为 `ignoreBudget`，角色卡中的条目导出到 `extensions.ignore_budget`。
+
+新增、编辑和列表支持 `character_filter`（`is_exclude`、`names`、`tags`）按角色与标签过滤条目。`names` 最多 64 项、每项最多 120 个单行字符，忽略大小写并兼容常见头像文件名后缀（`.png`、`.webp`、`.jpg`、`.jpeg`）；`tags` 最多 64 项、每项最多 64 个单行字符。`is_exclude: false` 时要求命中列表中的任一角色或标签，`is_exclude: true` 时排除命中的角色或标签；编辑时省略会保留原值，传入默认空值 `{"is_exclude":false,"names":[],"tags":[]}` 可清除过滤条件。独立世界书导出为条目顶层 `characterFilter`，卡内世界书保存在 `extensions.character_filter`。正式对话读取当前在场角色与对应角色卡标签；试触发接口可通过可选 `active_characters`（最多 64 个单行名称，每个最多 120 字符）覆盖在场角色列表，缺省使用书卷角色。未通过过滤条件的条目在诊断结果中报告状态 `character_filtered`。
 
 删除条目后，管理列表按剩余条目的原有顺序重新编号。目标世界书继续挂载，即使删除的是最后一条。
 
@@ -310,9 +314,12 @@ SillyTavern 角色卡支持传统 JSON、V2/V3 JSON 和带 `chara`/`ccv3` 元数
 | DELETE | `/api/web/runs/{run_id}/dialogue/sessions/{session_id}` | 无 | `200 {"status":"deleted"}` |
 | PATCH | `/api/web/runs/{run_id}/dialogue/sessions/{session_id}/title` | `{"title":"新标题"}` | `200` 更新后的会话对象 |
 | PUT | `/api/web/runs/{run_id}/dialogue/sessions/{session_id}/author-note` | `{"text":"保持简洁。","enabled":true,"depth":4,"role":"system","interval":1,"position":"in_chat"}` | `200` 已保存的注释；内容超过 4000 字符、深度超出 0 至 10000 或间隔小于 1 返回 `400`，会话不存在返回 `404` |
+| PUT | `/api/web/runs/{run_id}/dialogue/sessions/{session_id}/group-settings` | `{"activation_strategy":"natural","allow_self_responses":false,"muted_characters":[],"talkativeness":{"林晚":0.8}}` | `200` 已保存的 `GroupChatSettingsDto`（同步更新 `muted_characters`）；健谈度超出 `0.0..1.0` 返回 `400`，会话不存在返回 `404` |
 | POST | `/api/web/runs/{run_id}/dialogue/sessions/{session_id}/prepare` | `PrepareDialogueTurnRequest` | `200` 写入待处理用户消息后的会话对象 |
 
 单个或批量删除会话时，Ktor 会先停止并等待该会话的记忆派生和摘要任务，再移除会话。删除后，迟到的对话回执和轮次写入不会重新创建会话目录。
+
+群聊发言调度（`group_settings`）支持 `activation_strategy`（`natural` 自然顺序、`list` 列表顺序、`pooled` 池化轮转、`manual` 手动点名）、`allow_self_responses`（是否允许上一轮刚开口的角色连续接话）、`muted_characters`（静音成员名单）以及各成员 `talkativeness`（`0.0..1.0`，默认 `0.5`，角色卡可由 `extensions.talkativeness` 提供默认值）。会话对象同时返回 `group_settings` 与同步后的 `muted_characters`。
 
 会话的 `author_note.interval` 默认是 1，每轮触发。大于 1 时，当该会话的用户消息总数为间隔的正整数倍，才注入作者注释及其前后的世界书条目。计入本轮实际发送的用户消息和归档中的用户消息，角色回复与自动续写不增加计数。`enabled: false` 停用注释及其前后的世界书条目。
 
@@ -690,9 +697,9 @@ preflight 阶段的冲突在 SSE 开始前返回 HTTP `409`，响应体包含 `c
 
 导入卡的 `extensions.depth_prompt` 是角色注记。在单人「加入对话」的对话轮中，`prompt` 文本按 `depth` 和 `role` 插入聊天历史，缺省为深度 4、系统角色。深度 0 位于本轮输入之后。支持角色名、玩家名和世界书 Outlet 宏，文本最多读取 4000 字符，原始扩展字段随角色卡导出。
 
-导入角色卡的人物资料还返回 `card_metadata`，包含 `creator`、`creator_notes`、`character_version`、`tags` 和 `revision`。旧卡可用 `creatorcomment` 作为作者说明。作者和版本最多显示各 120 字符，标签去重后最多显示 32 个，每个最多 64 字符。作者说明最多返回 16000 字符。超出编辑范围的说明或标签分别通过 `creator_notes_truncated`、`tags_truncated` 标记。
+导入角色卡的人物资料还返回 `card_metadata`，包含 `creator`、`creator_notes`、`character_version`、`tags`、`regex_scripts` 和 `revision`。旧卡可用 `creatorcomment` 作为作者说明。作者和版本最多显示各 120 字符，标签去重后最多显示 32 个，每个最多 64 字符。作者说明最多返回 16000 字符。超出编辑范围的说明或标签分别通过 `creator_notes_truncated`、`tags_truncated` 标记。
 
-`PATCH /api/web/runs/{run_id}/personas/{character}/card-metadata` 使用上次读取的 `revision` 更新作者资料或角色注记。作者字段与上述文本和标签字段同名，传入空字符串或空标签数组可清空字段，省略字段保留原值。角色注记使用 `character_note: {"text":"保持简洁。","depth":4,"role":"system"}`。文本最多 4000 字符，深度为 0 至 10000，角色为 `system`、`user` 或 `assistant`。空文本停止注入。响应中的 `character_note_truncated` 表示原卡注记超过 4000 字符，`character_note.text` 只显示前 4000 字符。成功返回 `200 SillyTavernCardMetadataDto`，参数无效为 `400`，角色卡不存在为 `404`，卡片已更新为 `409`。保存后的字段可随角色卡导出。
+`PATCH /api/web/runs/{run_id}/personas/{character}/card-metadata` 使用上次读取的 `revision` 更新作者资料、角色注记或正则脚本。作者字段与上述文本和标签字段同名，传入空字符串或空标签数组可清空字段，省略字段保留原值。角色注记使用 `character_note: {"text":"保持简洁。","depth":4,"role":"system"}`。文本最多 4000 字符，深度为 0 至 10000，角色为 `system`、`user` 或 `assistant`。空文本停止注入。响应中的 `character_note_truncated` 表示原卡注记超过 4000 字符，`character_note.text` 只显示前 4000 字符。正则脚本使用 `regex_scripts`（每张卡最多 64 条，包含 `id`、`script_name`、`find_regex`、`replace_string`、`trim_strings`、`placement`、`disabled`、`markdown_only`、`prompt_only`、`run_on_edit`、`substitute_regex`、`min_depth`、`max_depth`）。成功返回 `200 SillyTavernCardMetadataDto`，参数无效为 `400`，角色卡不存在为 `404`，卡片已更新为 `409`。保存后的字段可随角色卡导出。
 
 人物档案更新示例：
 

@@ -49,6 +49,7 @@ internal fun RelationLockSection(
                     ?.jsonPrimitive?.booleanOrNull == true
                 Row(
                     modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
@@ -66,10 +67,12 @@ internal fun RelationLockSection(
                         onClick = { onRequestChange(pairKey, !locked) },
                         enabled = enabled,
                         minWidth = ButtonDefaults.MinWidthSmall,
+                        colors = if (locked) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
                     ) {
                         Icon(
                             if (locked) COUIIcons.Lock else COUIIcons.Unlock,
                             contentDescription = if (locked) "解除锁定" else "锁定关系",
+                            modifier = Modifier.size(16.dp),
                         )
                         Spacer(Modifier.size(4.dp))
                         Text(if (locked) "已锁定" else "锁定")

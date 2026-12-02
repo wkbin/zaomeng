@@ -47,7 +47,11 @@ class OnlineLibraryViewModel(
                     .mapNotNull { run -> run.importedFrom.onlineLibrary }
                     .filter { it.id.isNotBlank() && it.version.isNotBlank() }
                     .groupBy { it.id }
-                    .mapValues { (_, sources) -> sources.maxOf { it.version } }
+                    .mapValues { (_, sources) ->
+                        sources.map { it.version }.reduce { best, candidate ->
+                            if (isPackageVersionNewer(candidate, best)) candidate else best
+                        }
+                    }
                 mutableState.update {
                     it.copy(books = books, installedVersions = installedVersions, loading = false, error = "")
                 }
@@ -97,7 +101,19 @@ class OnlineLibraryViewModel(
                     ),
                 )
                 mutableState.update {
+                    val updatedVersions = if (book.version.isNotBlank()) {
+                        val existing = it.installedVersions[book.id]
+                        val nextVersion = if (existing == null || isPackageVersionNewer(book.version, existing)) {
+                            book.version
+                        } else {
+                            existing
+                        }
+                        it.installedVersions + (book.id to nextVersion)
+                    } else {
+                        it.installedVersions
+                    }
                     it.copy(
+                        installedVersions = updatedVersions,
                         importingBookId = "",
                         downloadedBytes = 0,
                         downloadTotalBytes = 0,

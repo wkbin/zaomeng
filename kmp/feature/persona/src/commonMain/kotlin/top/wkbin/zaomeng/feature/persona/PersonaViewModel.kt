@@ -477,13 +477,6 @@ internal val SILLYTAVERN_CARD_FIELDS = SILLYTAVERN_SETTING_FIELDS + listOf(
 
 val PERSONA_FIELD_GROUPS: List<PersonaFieldGroup> = listOf(
     PersonaFieldGroup(
-        key = "sillytavern",
-        title = "SillyTavern 角色卡",
-        description = "编辑导出到 SillyTavern 的角色设定和开场。",
-        fields = SILLYTAVERN_SETTING_FIELDS.map { it.copy(key = "card_${it.key}") } +
-            PersonaFieldSpec("card_first_mes", "开场白"),
-    ),
-    PersonaFieldGroup(
         key = "identity",
         title = "身份与外在",
         description = "人物是谁、如何看待自己，以及别人第一眼如何认识他。",
@@ -552,6 +545,13 @@ val PERSONA_FIELD_GROUPS: List<PersonaFieldGroup> = listOf(
             PersonaFieldSpec("joy_style", "开心方式"),
             PersonaFieldSpec("grievance_style", "委屈方式"),
         ),
+    ),
+    PersonaFieldGroup(
+        key = "sillytavern",
+        title = "SillyTavern 角色卡（导出扩展）",
+        description = "仅在需要导出为 SillyTavern 角色卡时编辑这些扩展设定和开场。",
+        fields = SILLYTAVERN_SETTING_FIELDS.map { it.copy(key = "card_${it.key}") } +
+            PersonaFieldSpec("card_first_mes", "开场白"),
     ),
 )
 

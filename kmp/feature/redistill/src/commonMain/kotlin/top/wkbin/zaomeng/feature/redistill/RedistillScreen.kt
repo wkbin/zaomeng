@@ -2,6 +2,7 @@ package top.wkbin.zaomeng.feature.redistill
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -225,7 +226,7 @@ fun RedistillScreen(
                             Text(
                                 when {
                                     state.readingFile -> "正在读取…"
-                                    state.fileName.isBlank() -> "选择 TXT"
+                                    state.fileName.isBlank() -> "选择 TXT / EPUB"
                                     else -> state.fileName
                                 },
                             )
@@ -299,22 +300,43 @@ fun RedistillScreen(
                         .fillMaxWidth()
                         .padding(horizontal = AppDimens.screenPadding),
                 ) {
-                    Row(
+                    BoxWithConstraints(
                         modifier = Modifier.fillMaxWidth().padding(AppDimens.cardPadding),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        CouiTextField(
-                            value = state.maxSentences,
-                            onValueChange = viewModel::updateMaxSentences,
-                            modifier = Modifier.weight(1f),
-                            label = "每批句数",
-                        )
-                        CouiTextField(
-                            value = state.maxChars,
-                            onValueChange = viewModel::updateMaxChars,
-                            modifier = Modifier.weight(1f),
-                            label = "每批字符",
-                        )
+                        if (maxWidth < 360.dp) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                CouiTextField(
+                                    value = state.maxSentences,
+                                    onValueChange = viewModel::updateMaxSentences,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = "每批句数",
+                                )
+                                CouiTextField(
+                                    value = state.maxChars,
+                                    onValueChange = viewModel::updateMaxChars,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = "每批字符",
+                                )
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                CouiTextField(
+                                    value = state.maxSentences,
+                                    onValueChange = viewModel::updateMaxSentences,
+                                    modifier = Modifier.weight(1f),
+                                    label = "每批句数",
+                                )
+                                CouiTextField(
+                                    value = state.maxChars,
+                                    onValueChange = viewModel::updateMaxChars,
+                                    modifier = Modifier.weight(1f),
+                                    label = "每批字符",
+                                )
+                            }
+                        }
                     }
                 }
             }

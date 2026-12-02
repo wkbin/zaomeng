@@ -100,6 +100,7 @@ data class SillyTavernCardMetadataDto(
     @SerialName("character_note") val characterNote: SillyTavernCharacterNoteDto =
         SillyTavernCharacterNoteDto("", 4, WorldBookInjectionRole.System),
     @SerialName("character_note_truncated") val characterNoteTruncated: Boolean = false,
+    @SerialName("regex_scripts") val regexScripts: List<SillyTavernRegexScriptDto> = emptyList(),
 )
 
 @Serializable
@@ -125,6 +126,7 @@ data class UpdateSillyTavernCardMetadataRequest(
     @SerialName("character_version") val characterVersion: String? = null,
     val tags: List<String>? = null,
     @SerialName("character_note") val characterNote: SillyTavernCharacterNoteDto? = null,
+    @SerialName("regex_scripts") val regexScripts: List<SillyTavernRegexScriptDto>? = null,
 )
 
 @Serializable

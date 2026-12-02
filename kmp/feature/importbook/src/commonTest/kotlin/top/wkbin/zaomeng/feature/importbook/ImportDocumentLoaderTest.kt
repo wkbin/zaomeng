@@ -146,7 +146,7 @@ class ImportDocumentLoaderTest {
     fun `package limit is the same 64 MB client cap`() {
         assertEquals(64 * 1024 * 1024, ImportDocumentLoader.MAX_PACKAGE_BYTES)
         assertEquals(
-            "书卷包过大，Android 客户端当前最多支持 64 MB 的压缩文件。",
+            "书卷包过大，当前客户端最多支持 64 MB 的压缩文件。",
             ImportDocumentLoader.fileTooLargeMessage(
                 ImportDocumentKind.RunPackage,
                 ImportDocumentLoader.MAX_PACKAGE_BYTES,

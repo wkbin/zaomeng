@@ -35,6 +35,7 @@ import io.github.suqi8.coui.kmp.theme.COUITheme
 import top.wkbin.zaomeng.data.api.EditWorldBookEntryRequest
 import top.wkbin.zaomeng.data.api.ManagedWorldBookDto
 import top.wkbin.zaomeng.data.api.ManagedWorldBookEntryDto
+import top.wkbin.zaomeng.data.api.WorldBookCharacterFilter
 import top.wkbin.zaomeng.data.api.WorldBookGroupSettings
 import top.wkbin.zaomeng.data.api.WorldBookGenerationType
 import top.wkbin.zaomeng.data.api.WorldBookKeywordMatching
@@ -57,60 +58,92 @@ internal fun WorldBookEntryEditor(
     onSave: (EditWorldBookEntryRequest) -> Unit,
 ) {
     val creating = entry == null
-    val originalKeywords = entry?.keywords.orEmpty().joinToString("\n")
+    val entryKey = entry?.index
+    val existingComment = entry?.comment.orEmpty()
+    val existingContent = entry?.content.orEmpty()
+    val existingKeywordsList = entry?.keywords.orEmpty()
+    val originalKeywords = existingKeywordsList.joinToString("\n")
     val originalSecondary = entry?.secondaryKeywords.orEmpty().joinToString("\n")
     val originalConstant = entry?.constant == true
+    val originalOrder = entry?.insertionOrder ?: 100
+    val originalUseProbability = entry?.useProbability ?: true
+    val originalProbabilityValue = entry?.triggerProbability
+    val originalProbability = originalProbabilityValue ?: 100.0
     val originalDelay = entry?.activationDelay ?: 0
     val originalSticky = entry?.sticky ?: 0
     val originalCooldown = entry?.cooldown ?: 0
     val originalIgnoreBudget = entry?.ignoreBudget == true
-    var ignoreBudget by rememberSaveable(book.revision, book.source, entry?.index) { mutableStateOf(originalIgnoreBudget) }
+    var ignoreBudget by rememberSaveable(book.revision, book.source, entryKey) { mutableStateOf(originalIgnoreBudget) }
+    var insertionOrder by rememberSaveable(book.revision, book.source, entryKey) {
+        mutableStateOf(originalOrder.toString())
+    }
+    var useProbability by rememberSaveable(book.revision, book.source, entryKey) {
+        mutableStateOf(originalUseProbability)
+    }
+    var probability by rememberSaveable(book.revision, book.source, entryKey) {
+        mutableStateOf(formatProbabilityText(originalProbability))
+    }
     val originalGroup = entry?.group ?: WorldBookGroupSettings()
     val originalTriggers = entry?.triggers.orEmpty()
     val originalMatching = entry?.matching ?: WorldBookKeywordMatching()
-    var matchingExpanded by rememberSaveable(book.revision, book.source, entry?.index) { mutableStateOf(false) }
-    var scanDepth by rememberSaveable(book.revision, book.source, entry?.index) {
+    var matchingExpanded by rememberSaveable(book.revision, book.source, entryKey) { mutableStateOf(false) }
+    var scanDepth by rememberSaveable(book.revision, book.source, entryKey) {
         mutableStateOf(originalMatching.scanDepth?.toString().orEmpty())
     }
-    var caseSensitive by rememberSaveable(book.revision, book.source, entry?.index) { mutableStateOf(originalMatching.caseSensitive) }
-    var wholeWords by rememberSaveable(book.revision, book.source, entry?.index) { mutableStateOf(originalMatching.wholeWords) }
-    var useSecondary by rememberSaveable(book.revision, book.source, entry?.index) { mutableStateOf(originalMatching.useSecondary) }
-    var secondaryLogic by rememberSaveable(book.revision, book.source, entry?.index) { mutableStateOf(originalMatching.secondaryLogic) }
-    var scanSources by rememberSaveable(book.revision, book.source, entry?.index) { mutableStateOf(originalMatching.sources) }
-    var triggers by rememberSaveable(book.revision, book.source, entry?.index) { mutableStateOf(originalTriggers) }
-    var triggersExpanded by rememberSaveable(book.revision, book.source, entry?.index) { mutableStateOf(false) }
-    var replaceUnknownTriggers by rememberSaveable(book.revision, book.source, entry?.index) { mutableStateOf(false) }
+    var caseSensitive by rememberSaveable(book.revision, book.source, entryKey) { mutableStateOf(originalMatching.caseSensitive) }
+    var wholeWords by rememberSaveable(book.revision, book.source, entryKey) { mutableStateOf(originalMatching.wholeWords) }
+    var useSecondary by rememberSaveable(book.revision, book.source, entryKey) { mutableStateOf(originalMatching.useSecondary) }
+    var secondaryLogic by rememberSaveable(book.revision, book.source, entryKey) { mutableStateOf(originalMatching.secondaryLogic) }
+    var scanSources by rememberSaveable(book.revision, book.source, entryKey) { mutableStateOf(originalMatching.sources) }
+    var triggers by rememberSaveable(book.revision, book.source, entryKey) { mutableStateOf(originalTriggers) }
+    var triggersExpanded by rememberSaveable(book.revision, book.source, entryKey) { mutableStateOf(false) }
+    var replaceUnknownTriggers by rememberSaveable(book.revision, book.source, entryKey) { mutableStateOf(false) }
     val hasUnknownTriggers = entry?.hasUnknownTriggers == true && !replaceUnknownTriggers
-    var comment by rememberSaveable(book.revision, book.source, entry?.index) { mutableStateOf(entry?.comment.orEmpty()) }
-    var content by rememberSaveable(book.revision, book.source, entry?.index) { mutableStateOf(entry?.content.orEmpty()) }
-    var keywords by rememberSaveable(book.revision, book.source, entry?.index) { mutableStateOf(originalKeywords) }
-    var secondary by rememberSaveable(book.revision, book.source, entry?.index) { mutableStateOf(originalSecondary) }
-    var constant by rememberSaveable(book.revision, book.source, entry?.index) { mutableStateOf(originalConstant) }
-    var activationDelay by rememberSaveable(book.revision, book.source, entry?.index) {
+    val originalCharFilter = entry?.characterFilter
+    var charFilterExpanded by rememberSaveable(book.revision, book.source, entryKey) { mutableStateOf(false) }
+    var charFilterExclude by rememberSaveable(book.revision, book.source, entryKey) {
+        mutableStateOf(originalCharFilter?.isExclude == true)
+    }
+    var charFilterNames by rememberSaveable(book.revision, book.source, entryKey) {
+        mutableStateOf(originalCharFilter?.names.orEmpty().joinToString("\n"))
+    }
+    var charFilterTags by rememberSaveable(book.revision, book.source, entryKey) {
+        mutableStateOf(originalCharFilter?.tags.orEmpty().joinToString("\n"))
+    }
+    var comment by rememberSaveable(book.revision, book.source, entryKey) { mutableStateOf(existingComment) }
+    var content by rememberSaveable(book.revision, book.source, entryKey) { mutableStateOf(existingContent) }
+    var keywords by rememberSaveable(book.revision, book.source, entryKey) { mutableStateOf(originalKeywords) }
+    var secondary by rememberSaveable(book.revision, book.source, entryKey) { mutableStateOf(originalSecondary) }
+    var constant by rememberSaveable(book.revision, book.source, entryKey) { mutableStateOf(originalConstant) }
+    var activationDelay by rememberSaveable(book.revision, book.source, entryKey) {
         mutableStateOf(originalDelay.toString())
     }
-    var sticky by rememberSaveable(book.revision, book.source, entry?.index) { mutableStateOf(originalSticky.toString()) }
-    var cooldown by rememberSaveable(book.revision, book.source, entry?.index) { mutableStateOf(originalCooldown.toString()) }
-    var groupNames by rememberSaveable(book.revision, book.source, entry?.index) { mutableStateOf(originalGroup.names) }
-    var groupPriority by rememberSaveable(book.revision, book.source, entry?.index) { mutableStateOf(originalGroup.priority) }
-    var groupWeight by rememberSaveable(book.revision, book.source, entry?.index) { mutableStateOf(originalGroup.weight.toString()) }
-    var groupScoring by rememberSaveable(book.revision, book.source, entry?.index) { mutableStateOf(originalGroup.scoring) }
+    var sticky by rememberSaveable(book.revision, book.source, entryKey) { mutableStateOf(originalSticky.toString()) }
+    var cooldown by rememberSaveable(book.revision, book.source, entryKey) { mutableStateOf(originalCooldown.toString()) }
+    var groupNames by rememberSaveable(book.revision, book.source, entryKey) { mutableStateOf(originalGroup.names) }
+    var groupPriority by rememberSaveable(book.revision, book.source, entryKey) { mutableStateOf(originalGroup.priority) }
+    var groupWeight by rememberSaveable(book.revision, book.source, entryKey) { mutableStateOf(originalGroup.weight.toString()) }
+    var groupScoring by rememberSaveable(book.revision, book.source, entryKey) { mutableStateOf(originalGroup.scoring) }
     val originalPlacement = entry?.position?.let { WorldBookEntryPlacement(it, entry.injectionDepth, entry.injectionRole, entry.outletName) }
-    var position by rememberSaveable(book.revision, book.source, entry?.index) {
+    var position by rememberSaveable(book.revision, book.source, entryKey) {
         mutableStateOf(if (creating) WorldBookInjectionPosition.BeforeCharacter else originalPlacement?.position)
     }
-    var depth by rememberSaveable(book.revision, book.source, entry?.index) {
+    var depth by rememberSaveable(book.revision, book.source, entryKey) {
         mutableStateOf((originalPlacement?.depth ?: 4).toString())
     }
-    var injectionRole by rememberSaveable(book.revision, book.source, entry?.index) {
+    var injectionRole by rememberSaveable(book.revision, book.source, entryKey) {
         mutableStateOf(originalPlacement?.role ?: WorldBookInjectionRole.System)
     }
-    var outletName by rememberSaveable(book.revision, book.source, entry?.index) {
+    var outletName by rememberSaveable(book.revision, book.source, entryKey) {
         mutableStateOf(originalPlacement?.outletName.orEmpty())
     }
     val atDepth = position == WorldBookInjectionPosition.AtDepth
     val atOutlet = position == WorldBookInjectionPosition.Outlet
     val depthValue = depth.toIntOrNull()
+    val insertionOrderValue = insertionOrder.trim().toIntOrNull()?.takeIf { it in -10_000..100_000 }
+    val probabilityValue = probability.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it in 0.0..100.0 }
+    val invalidOrder = insertionOrderValue == null
+    val invalidProbability = useProbability && probabilityValue == null
     val activationDelayValue = activationDelay.toIntOrNull()?.takeIf { it >= 0 }
     val stickyValue = sticky.toIntOrNull()?.takeIf { it >= 0 }
     val cooldownValue = cooldown.toIntOrNull()?.takeIf { it >= 0 }
@@ -139,12 +172,17 @@ internal fun WorldBookEntryEditor(
     }
     val request = EditWorldBookEntryRequest(
         revision = book.revision,
-        comment = comment.takeIf { it != entry?.comment }?.trim()?.takeIf { it != entry?.comment },
-        content = content.takeIf { it != entry?.content },
+        comment = comment.takeIf { it != existingComment }?.trim()?.takeIf { it != existingComment },
+        content = content.takeIf { it != existingContent },
         keywords = keywords.takeIf { creating || it != originalKeywords }?.toKeywords(),
         secondaryKeywords = secondary.takeIf { creating || it != originalSecondary }?.toKeywords(),
         constant = constant.takeIf { creating || it != originalConstant },
         placement = placement?.takeIf { creating || it != originalPlacement },
+        insertionOrder = insertionOrderValue?.takeIf { creating || it != originalOrder },
+        triggerProbability = probabilityValue?.takeIf {
+            useProbability && (if (creating) it != 100.0 else originalProbabilityValue != it)
+        },
+        useProbability = useProbability.takeIf { if (creating) !it else it != originalUseProbability },
         activationDelay = activationDelayValue?.takeIf { it != originalDelay },
         sticky = stickyValue?.takeIf { it != originalSticky },
         cooldown = cooldownValue?.takeIf { it != originalCooldown },
@@ -152,20 +190,45 @@ internal fun WorldBookEntryEditor(
         triggers = triggers.takeIf { it.toSet() != originalTriggers.toSet() || replaceUnknownTriggers },
         matching = matching.takeIf { it != originalMatching },
         ignoreBudget = ignoreBudget.takeIf { it != originalIgnoreBudget },
+        characterFilter = run {
+            val parsedNames = charFilterNames.toFilterItems()
+            val parsedTags = charFilterTags.toFilterItems()
+            val currentFilter = if (!charFilterExclude && parsedNames.isEmpty() && parsedTags.isEmpty()) {
+                null
+            } else {
+                WorldBookCharacterFilter(
+                    isExclude = charFilterExclude,
+                    names = parsedNames,
+                    tags = parsedTags,
+                )
+            }
+            (currentFilter ?: WorldBookCharacterFilter()).takeIf {
+                if (creating) currentFilter != null else currentFilter != originalCharFilter
+            }
+        },
     )
+    val parsedCharFilterNames = charFilterNames.toFilterItems()
+    val parsedCharFilterTags = charFilterTags.toFilterItems()
+    val invalidCharFilterNames = parsedCharFilterNames.size > 64 ||
+        parsedCharFilterNames.any { it.length > 120 || it.any(Char::isISOControl) }
+    val invalidCharFilterTags = parsedCharFilterTags.size > 64 ||
+        parsedCharFilterTags.any { it.length > 64 || it.any(Char::isISOControl) }
     val invalidTitle = request.comment?.let { it.length > 120 } == true
     val invalidContent = request.content?.let { it.length > 16_000 || it.isBlank() && (!creating || it.isNotEmpty()) } == true
     val invalidKeywords = request.keywords?.exceedLimits() == true
     val invalidSecondary = request.secondaryKeywords?.exceedLimits() == true
     val primaryRequired = !constant && (creating || originalConstant)
-    val missingPrimary = primaryRequired && (request.keywords ?: entry?.keywords.orEmpty()).isEmpty()
+    val missingPrimary = primaryRequired && (request.keywords ?: existingKeywordsList).isEmpty()
     val valid = !invalidTitle && !invalidContent && !invalidKeywords && !invalidSecondary &&
-        !invalidDepth && !invalidOutlet && activationDelayValue != null && stickyValue != null && cooldownValue != null &&
-        !invalidGroupNames && !invalidGroupWeight && !invalidScanDepth
+        !invalidDepth && !invalidOutlet && !invalidOrder && !invalidProbability &&
+        activationDelayValue != null && stickyValue != null && cooldownValue != null &&
+        !invalidGroupNames && !invalidGroupWeight && !invalidScanDepth &&
+        !invalidCharFilterNames && !invalidCharFilterTags
     val changed = listOf(
         request.comment, request.content, request.keywords, request.secondaryKeywords,
-        request.constant, request.placement, request.activationDelay, request.sticky, request.cooldown,
-        request.group, request.triggers, request.matching, request.ignoreBudget,
+        request.constant, request.placement, request.insertionOrder, request.triggerProbability, request.useProbability,
+        request.activationDelay, request.sticky, request.cooldown,
+        request.group, request.triggers, request.matching, request.ignoreBudget, request.characterFilter,
     )
         .any { it != null }
     val canSave = valid && !missingPrimary && (if (creating) content.isNotBlank() else changed)
@@ -367,6 +430,23 @@ internal fun WorldBookEntryEditor(
                     }
                 }
                 item {
+                    WorldBookCharacterFilterSection(
+                        expanded = charFilterExpanded,
+                        isExclude = charFilterExclude,
+                        names = charFilterNames,
+                        tags = charFilterTags,
+                        namesCount = parsedCharFilterNames.size,
+                        tagsCount = parsedCharFilterTags.size,
+                        invalidNames = invalidCharFilterNames,
+                        invalidTags = invalidCharFilterTags,
+                        enabled = !saving,
+                        onToggleExpanded = { charFilterExpanded = !charFilterExpanded },
+                        onExcludeChange = { charFilterExclude = it },
+                        onNamesChange = { charFilterNames = it },
+                        onTagsChange = { charFilterTags = it },
+                    )
+                }
+                item {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         CouiTextField(
                             value = groupNames,
@@ -414,6 +494,19 @@ internal fun WorldBookEntryEditor(
                             error = invalidGroupWeight,
                         )
                     }
+                }
+                item {
+                    WorldBookOrderProbabilityFields(
+                        insertionOrder = insertionOrder,
+                        invalidOrder = invalidOrder,
+                        useProbability = useProbability,
+                        probability = probability,
+                        invalidProbability = invalidProbability,
+                        enabled = !saving,
+                        onOrderChange = { insertionOrder = it },
+                        onUseProbabilityChange = { useProbability = it },
+                        onProbabilityChange = { probability = it },
+                    )
                 }
                 item {
                     TimingField("延迟激活", activationDelay, !saving, activationDelayValue == null,
@@ -597,7 +690,72 @@ private fun KeywordField(label: String, value: String, enabled: Boolean, validat
             maxLines = 4,
             isError = validation != null,
         )
-        FieldHint(validation ?: "每行一个关键词", error = validation != null)
+        FieldHint(validation ?: "每行一个关键词，支持 /正则/i 格式", error = validation != null)
+    }
+}
+
+private fun formatProbabilityText(value: Double): String = value.toString().removeSuffix(".0")
+
+@Composable
+private fun WorldBookOrderProbabilityFields(
+    insertionOrder: String,
+    invalidOrder: Boolean,
+    useProbability: Boolean,
+    probability: String,
+    invalidProbability: Boolean,
+    enabled: Boolean,
+    onOrderChange: (String) -> Unit,
+    onUseProbabilityChange: (Boolean) -> Unit,
+    onProbabilityChange: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            CouiTextField(
+                value = insertionOrder,
+                onValueChange = onOrderChange,
+                modifier = Modifier.fillMaxWidth(),
+                label = "插入优先级",
+                enabled = enabled,
+                isError = invalidOrder,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            )
+            FieldHint(
+                text = if (invalidOrder) "请输入 -10000 至 100000 的整数。" else "数值越大越优先竞争注入名额，默认 100。",
+                error = invalidOrder,
+            )
+        }
+        SwitchPreference(
+            title = "启用触发概率",
+            summary = if (useProbability) "匹配后按设定百分比抽样触发" else "跳过概率筛选，命中即触发",
+            checked = useProbability,
+            onCheckedChange = onUseProbabilityChange,
+            enabled = enabled,
+            insideMargin = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+        )
+        if (useProbability) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                CouiTextField(
+                    value = probability,
+                    onValueChange = onProbabilityChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "触发概率",
+                    enabled = enabled,
+                    isError = invalidProbability,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    trailingIcon = {
+                        Text(
+                            "%",
+                            style = COUITheme.textStyles.bodyXS,
+                            color = COUITheme.colorScheme.labelSecondary,
+                        )
+                    },
+                )
+                FieldHint(
+                    text = if (invalidProbability) "请输入 0 至 100 之间的数值。" else "0% 永不触发，100% 必通过概率筛选。",
+                    error = invalidProbability,
+                )
+            }
+        }
     }
 }
 
@@ -631,3 +789,93 @@ private fun TimingField(
 private fun List<String>.exceedLimits(): Boolean = size > 32 || any { it.length > 120 }
 
 private fun String.toKeywords(): List<String> = lineSequence().map(String::trim).filter(String::isNotEmpty).toList()
+
+private fun String.toFilterItems(): List<String> =
+    split('\n', '\r', ',', '，').map(String::trim).filter(String::isNotEmpty).distinct()
+
+@Composable
+private fun WorldBookCharacterFilterSection(
+    expanded: Boolean,
+    isExclude: Boolean,
+    names: String,
+    tags: String,
+    namesCount: Int,
+    tagsCount: Int,
+    invalidNames: Boolean,
+    invalidTags: Boolean,
+    enabled: Boolean,
+    onToggleExpanded: () -> Unit,
+    onExcludeChange: (Boolean) -> Unit,
+    onNamesChange: (String) -> Unit,
+    onTagsChange: (String) -> Unit,
+) {
+    val summary = when {
+        !isExclude && namesCount == 0 && tagsCount == 0 -> "不限"
+        namesCount == 0 && tagsCount == 0 -> "排除（未填条件）"
+        else -> buildList {
+            if (namesCount > 0) add("$namesCount 角色")
+            if (tagsCount > 0) add("$tagsCount 标签")
+        }.joinToString(" / ").let { details -> "${if (isExclude) "排除" else "仅限"} $details" }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(
+            onClick = onToggleExpanded,
+            modifier = Modifier.fillMaxWidth(),
+            enabled = enabled,
+            colors = ButtonDefaults.buttonColors(),
+        ) {
+            Text("角色与标签过滤 · $summary", modifier = Modifier.weight(1f))
+            Icon(COUIIcons.ExpandMore, contentDescription = null)
+        }
+        if (expanded) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip(
+                    selected = !isExclude,
+                    onClick = { onExcludeChange(false) },
+                    label = "仅限命中",
+                    enabled = enabled,
+                )
+                Chip(
+                    selected = isExclude,
+                    onClick = { onExcludeChange(true) },
+                    label = "排除命中",
+                    enabled = enabled,
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                CouiTextField(
+                    value = names,
+                    onValueChange = onNamesChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "角色名称",
+                    enabled = enabled,
+                    singleLine = false,
+                    maxLines = 4,
+                    isError = invalidNames,
+                )
+                FieldHint(
+                    text = if (invalidNames) "最多 64 个名称，每个须为单行且不超过 120 字符。"
+                    else "每行或逗号分隔；支持角色卡头像文件名或角色名。",
+                    error = invalidNames,
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                CouiTextField(
+                    value = tags,
+                    onValueChange = onTagsChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "角色标签",
+                    enabled = enabled,
+                    singleLine = false,
+                    maxLines = 4,
+                    isError = invalidTags,
+                )
+                FieldHint(
+                    text = if (invalidTags) "最多 64 个标签，每个须为单行且不超过 64 字符。"
+                    else "每行或逗号分隔；留空时不按标签过滤。",
+                    error = invalidTags,
+                )
+            }
+        }
+    }
+}

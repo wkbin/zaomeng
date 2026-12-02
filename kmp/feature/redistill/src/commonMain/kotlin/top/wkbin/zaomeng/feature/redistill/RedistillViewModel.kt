@@ -150,22 +150,6 @@ class RedistillViewModel(
     private fun selectFile(document: ImportDocument) {
         val filename = document.fileName
         val bytes = document.bytes
-        if (!filename.lowercase().endsWith(".txt")) {
-            selectedBytes = null
-            mutableState.update {
-                it.copy(
-                    fileName = "",
-                    fileSize = 0,
-                    sourceCharCount = 0,
-                    sourceSentenceCount = 0,
-                    readingFile = false,
-                    samplingPlan = null,
-                    error = "增量正文目前只支持 TXT。",
-                )
-            }
-            scheduleSamplingEstimate()
-            return
-        }
         if (bytes.isEmpty()) {
             selectedBytes = null
             mutableState.update {

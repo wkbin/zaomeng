@@ -16,6 +16,11 @@ import top.wkbin.zaomeng.data.api.WorldBookInjectionRole
 import top.wkbin.zaomeng.data.api.WorldBookMatchDto
 import top.wkbin.zaomeng.data.api.AuthorNoteDto
 import top.wkbin.zaomeng.data.api.AuthorNotePosition
+import top.wkbin.zaomeng.data.api.SillyTavernMacroContext
+import top.wkbin.zaomeng.data.api.SillyTavernRegexPlacement
+import top.wkbin.zaomeng.data.api.SillyTavernRegexScriptDto
+import top.wkbin.zaomeng.data.api.applySillyTavernRegexScripts
+import top.wkbin.zaomeng.data.api.expandSillyTavernMacros
 import top.wkbin.zaomeng.data.api.expandSillyTavernNames
 import top.wkbin.zaomeng.data.api.expandSillyTavernOutlets
 import top.wkbin.zaomeng.data.api.sillyTavernOutletCardFields
@@ -260,6 +265,8 @@ class DialoguePromptBuilder(
     private fun compactMemoryContext(
         memoryContext: Map<String, Any?>,
         omitPositionedLore: Boolean = false,
+        macroContext: SillyTavernMacroContext? = null,
+        regexScripts: List<SillyTavernRegexScriptDto> = emptyList(),
     ): Map<String, Any?> {
         val sessionSummary = (memoryContext["session_summary"] as? Map<*, *>)?.mapKeys { it.key.toString() } ?: emptyMap()
         val archivedSummary = (memoryContext["archived_summary"] as? Map<*, *>)?.mapKeys { it.key.toString() } ?: emptyMap()
@@ -309,7 +316,22 @@ class DialoguePromptBuilder(
             if (omitPositionedLore && item["world_book_position"] is WorldBookInjectionPosition) continue
             val map = item.mapKeys { it.key.toString() }
             val summary = if (map["category"] == "sillytavern_lore") {
-                val lore = (map["summary"] as? String).orEmpty()
+                val rawLore = (map["summary"] as? String).orEmpty()
+                val lore = if (macroContext != null) {
+                    val expanded = expandSillyTavernMacros(rawLore, macroContext)
+                    if (regexScripts.isEmpty()) expanded else {
+                        val position = map["world_book_position"] as? WorldBookInjectionPosition
+                        val depth = (map["world_book_depth"] as? Number)?.toInt()
+                        applySillyTavernRegexScripts(
+                            rawString = expanded,
+                            scripts = regexScripts,
+                            placement = SillyTavernRegexPlacement.WORLD_INFO,
+                            macroContext = macroContext,
+                            isPrompt = true,
+                            depth = if (position == WorldBookInjectionPosition.AtDepth) (depth ?: 4) else null,
+                        )
+                    }
+                } else rawLore
                 if (lore.length > remainingLoreChars) continue
                 remainingLoreChars -= lore.length
                 lore
@@ -432,30 +454,75 @@ class DialoguePromptBuilder(
         val messageKind = inputBlock["message_kind"]?.toString()?.trim().orEmpty().ifBlank { "dialogue" }
         val rawCard = payload["sillytavern_card"] as? Map<*, *>
         val cardName = rawCard?.get("name")?.toString().orEmpty()
-        val positionedLore = (payload["world_book_matches"] as? List<*>).orEmpty()
+        val participants = (inputBlock["participants"] as? List<*>)?.mapNotNull { it?.toString()?.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+        val activeParticipants = (inputBlock["active_participants"] as? List<*>)?.mapNotNull { it?.toString()?.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+        val cardUser = ((inputBlock["self_insert"] as? Map<*, *>)?.get("display_name") as? String)
+            ?.takeIf { it.isNotBlank() } ?: inputBlock["speaker"]?.toString().orEmpty().ifBlank { "你" }
+        val providedMacroContext = payload["sillytavern_macro_context"] as? SillyTavernMacroContext
+        val regexScripts = (payload["sillytavern_regex_scripts"] as? List<*>).orEmpty()
+            .filterIsInstance<SillyTavernRegexScriptDto>()
+        val history = ((payload["history"] as? List<*>) ?: emptyList<Any?>()).takeLast(6)
+        val macroContext = providedMacroContext ?: SillyTavernMacroContext(
+            character = cardName.ifBlank { participants.singleOrNull() ?: "{{char}}" },
+            user = cardUser,
+            persona = rawCard?.get("user_persona")?.toString().orEmpty(),
+            description = rawCard?.get("description")?.toString().orEmpty(),
+            personality = rawCard?.get("personality")?.toString().orEmpty(),
+            scenario = rawCard?.get("scenario")?.toString().orEmpty(),
+            charVersion = rawCard?.get("character_version")?.toString().orEmpty(),
+            creatorNotes = rawCard?.get("creator_notes")?.toString().orEmpty(),
+            charDepthPrompt = rawCard?.get("depth_prompt")?.toString().orEmpty(),
+            group = participants.joinToString(", "),
+            groupNotMuted = activeParticipants.joinToString(", ").ifBlank { participants.joinToString(", ") },
+            lastMessage = history.filterIsInstance<Map<*, *>>().lastOrNull {
+                !it["message"]?.toString().isNullOrBlank()
+            }?.get("message")?.toString().orEmpty(),
+            lastUserMessage = history.filterIsInstance<Map<*, *>>().lastOrNull {
+                it["role"] == "user" && !it["message"]?.toString().isNullOrBlank()
+            }?.get("message")?.toString().orEmpty(),
+            lastCharMessage = history.filterIsInstance<Map<*, *>>().lastOrNull {
+                (it["role"] == "character" || it["role"] == "assistant") && !it["message"]?.toString().isNullOrBlank()
+            }?.get("message")?.toString().orEmpty(),
+        )
+        val rawPositionedLore = (payload["world_book_matches"] as? List<*>).orEmpty()
             .filterIsInstance<WorldBookMatchDto>()
             .filter { it.status == "injected" && it.position != null }
             .take(DialoguePromptRules.WORLD_FACT_LIMIT)
+        val positionedLore = if (providedMacroContext != null) {
+            rawPositionedLore
+        } else {
+            rawPositionedLore.map { entry ->
+                val expanded = expandSillyTavernMacros(entry.excerpt, macroContext)
+                val formatted = if (regexScripts.isEmpty()) expanded else {
+                    applySillyTavernRegexScripts(
+                        rawString = expanded,
+                        scripts = regexScripts,
+                        placement = SillyTavernRegexPlacement.WORLD_INFO,
+                        macroContext = macroContext,
+                        isPrompt = true,
+                        depth = if (entry.position == WorldBookInjectionPosition.AtDepth) (entry.injectionDepth ?: 4) else null,
+                    )
+                }
+                entry.copy(excerpt = formatted)
+            }
+        }
         val depthLore = positionedLore.filter { it.position == WorldBookInjectionPosition.AtDepth }
-        val cardUser = ((inputBlock["self_insert"] as? Map<*, *>)?.get("display_name") as? String)
-            ?.takeIf { it.isNotBlank() } ?: inputBlock["speaker"]?.toString().orEmpty().ifBlank { "你" }
         val outlets = positionedLore.filter { it.position == WorldBookInjectionPosition.Outlet && it.outletName != null }
             .sortedByDescending { it.insertionOrder }
             .groupBy { it.outletName.orEmpty() }
             .mapValues { (_, entries) ->
-                entries.joinToString("\n") { expandSillyTavernNames(it.excerpt, cardName, cardUser) }
+                entries.joinToString("\n") {
+                    if (providedMacroContext != null) it.excerpt else expandSillyTavernMacros(it.excerpt, macroContext)
+                }
             }
         val card = rawCard?.mapValues { (key, value) ->
-            if (key is String && key in sillyTavernOutletCardFields && value is String) {
-                expandSillyTavernOutlets(value, outlets).trim()
+            if (key is String && value is String && (key in sillyTavernOutletCardFields || key == "user_persona")) {
+                val withOutlets = if (key in sillyTavernOutletCardFields) expandSillyTavernOutlets(value, outlets) else value
+                expandSillyTavernMacros(withOutlets, macroContext).trim()
             } else value
         }
-        val participants = (inputBlock["participants"] as? List<*>)?.mapNotNull { it?.toString()?.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
-        val activeParticipants = (inputBlock["active_participants"] as? List<*>)?.mapNotNull { it?.toString()?.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
         val note = (payload["author_note"] as? AuthorNoteDto ?: AuthorNoteDto())
-        val authorNote = buildAuthorNote(
-            note, positionedLore, cardName.ifBlank { participants.singleOrNull() ?: "{{char}}" }, cardUser,
-        )
+        val authorNote = buildAuthorNote(note, positionedLore, macroContext, alreadyExpandedLore = providedMacroContext != null)
         val inChatNote = authorNote?.takeIf { note.position == AuthorNotePosition.InChat }
         val characterNote = (card?.get("depth_prompt") as? String)?.takeIf(String::isNotBlank)?.let {
             InChatPrompt(
@@ -487,10 +554,11 @@ class DialoguePromptBuilder(
             ((payload["relation_context"] as? Map<*, *>)?.mapKeys { it.key.toString() }?.get("relations_excerpt"))?.toString()?.trim(),
             1200,
         )
-        val history = ((payload["history"] as? List<*>) ?: emptyList<Any?>()).takeLast(6)
         val memoryContext = compactMemoryContext(
             (payload["memory_context"] as? Map<*, *>)?.mapKeys { it.key.toString() } ?: emptyMap(),
             omitPositionedLore = positionedLore.isNotEmpty(),
+            macroContext = if (providedMacroContext == null) macroContext else null,
+            regexScripts = regexScripts,
         ).toMutableMap()
         memoryContext.remove("relation_delta")
         memoryContext.remove("character_snapshots")
@@ -607,8 +675,6 @@ class DialoguePromptBuilder(
         val examples = formatDialogueExamples(
             card?.get("mes_example")?.toString().orEmpty(),
             positionedLore,
-            cardName.ifBlank { participants.singleOrNull() ?: "{{char}}" },
-            cardUser,
         )
         if (examples.isNotBlank()) stableSystemParts.add("【对话示例】\n$examples")
 
@@ -690,9 +756,10 @@ class DialoguePromptBuilder(
             "retry_on_empty" to retryOnEmpty,
         )
         if (card != null || depthLore.isNotEmpty() || inChatNote != null) {
-            val dialogueHistory = mutableListOf<LlmClient.ChatMessage>()
+            val rawDialogueEntries = mutableListOf<Pair<String, String>>()
             val sceneHistory = mutableListOf<Map<*, *>>()
-            for (entry in history.filterIsInstance<Map<*, *>>()) {
+            val historyEntries = history.filterIsInstance<Map<*, *>>()
+            for (entry in historyEntries) {
                 val text = trimText(entry["message"], 4000)
                 if (text.isBlank()) continue
                 val role = when (entry["role"]) {
@@ -705,14 +772,37 @@ class DialoguePromptBuilder(
                 } else {
                     val speaker = entry["speaker"]?.toString().orEmpty()
                     val content = if (card == null && speaker.isNotBlank()) "$speaker：$text" else text
-                    dialogueHistory.add(LlmClient.ChatMessage(role = role, content = content))
+                    rawDialogueEntries.add(role to content)
                     val thought = trimText(entry["inner_thought"], 400)
                     if (card == null && thought.isNotBlank()) {
                         sceneHistory.add(mapOf("speaker" to speaker, "inner_thought" to thought))
                     }
                 }
             }
-            dialogueHistory.add(LlmClient.ChatMessage(role = "user", content = inputBlock["message"]?.toString().orEmpty()))
+            rawDialogueEntries.add("user" to inputBlock["message"]?.toString().orEmpty())
+            val dialogueHistory = if (regexScripts.isEmpty()) {
+                rawDialogueEntries.map { (role, content) -> LlmClient.ChatMessage(role = role, content = content) }
+            } else {
+                rawDialogueEntries.mapIndexed { index, (role, content) ->
+                    val depth = rawDialogueEntries.lastIndex - index
+                    val placement = if (role == "user") {
+                        SillyTavernRegexPlacement.USER_INPUT
+                    } else {
+                        SillyTavernRegexPlacement.AI_OUTPUT
+                    }
+                    LlmClient.ChatMessage(
+                        role = role,
+                        content = applySillyTavernRegexScripts(
+                            rawString = content,
+                            scripts = regexScripts,
+                            placement = placement,
+                            macroContext = macroContext,
+                            isPrompt = true,
+                            depth = depth,
+                        ),
+                    )
+                }
+            }
             val turnContext = userPayload - "message" + ("history" to sceneHistory)
             val postHistory = card?.get("post_history_instructions")?.toString().orEmpty()
                 .replace("{{original}}", "", ignoreCase = true).trim()
@@ -730,7 +820,57 @@ class DialoguePromptBuilder(
                 }
             }
         }
-        val userPrompt = compactJson(userPayload)
+        val effectiveUserPayload = if (regexScripts.isEmpty()) {
+            userPayload
+        } else {
+            val messageText = userPayload["message"]?.toString().orEmpty()
+            val formattedMessage = applySillyTavernRegexScripts(
+                rawString = messageText,
+                scripts = regexScripts,
+                placement = SillyTavernRegexPlacement.USER_INPUT,
+                macroContext = macroContext,
+                isPrompt = true,
+                depth = 0,
+            )
+            val rawHistory = history.filterIsInstance<Map<*, *>>()
+            val formattedHistory = rawHistory.mapIndexed { index, entry ->
+                val depth = rawHistory.size - index
+                val role = entry["role"]?.toString()
+                val placement = when (role) {
+                    "user" -> SillyTavernRegexPlacement.USER_INPUT
+                    "assistant", "character" -> SillyTavernRegexPlacement.AI_OUTPUT
+                    else -> null
+                }
+                if (placement == null) entry else {
+                    val updated = entry.toMutableMap()
+                    val msg = entry["message"]?.toString().orEmpty()
+                    if (msg.isNotEmpty()) {
+                        updated["message"] = applySillyTavernRegexScripts(
+                            rawString = msg,
+                            scripts = regexScripts,
+                            placement = placement,
+                            macroContext = macroContext,
+                            isPrompt = true,
+                            depth = depth,
+                        )
+                    }
+                    val thought = entry["inner_thought"]?.toString().orEmpty()
+                    if (thought.isNotEmpty()) {
+                        updated["inner_thought"] = applySillyTavernRegexScripts(
+                            rawString = thought,
+                            scripts = regexScripts,
+                            placement = SillyTavernRegexPlacement.REASONING,
+                            macroContext = macroContext,
+                            isPrompt = true,
+                            depth = depth,
+                        )
+                    }
+                    updated
+                }
+            }
+            userPayload + mapOf("message" to formattedMessage, "history" to formattedHistory)
+        }
+        val userPrompt = compactJson(effectiveUserPayload)
         return listOf(
             LlmClient.ChatMessage(role = "system", content = stableSystemPrompt),
             LlmClient.ChatMessage(role = "system", content = turnSystemPrompt),
@@ -741,8 +881,6 @@ class DialoguePromptBuilder(
     private fun formatDialogueExamples(
         cardExamples: String,
         lore: List<WorldBookMatchDto>,
-        character: String,
-        user: String,
     ): String {
         val inserted = lore.filter {
             it.position == WorldBookInjectionPosition.BeforeExamples || it.position == WorldBookInjectionPosition.AfterExamples
@@ -751,7 +889,7 @@ class DialoguePromptBuilder(
 
         fun examples(entries: List<WorldBookMatchDto>, position: WorldBookInjectionPosition): List<String> =
             entries.filter { it.position == position }.flatMap {
-                sillyTavernExampleBlocks(expandSillyTavernNames(it.excerpt, character, user))
+                sillyTavernExampleBlocks(it.excerpt)
             }
         val before = examples(inserted, WorldBookInjectionPosition.BeforeExamples)
         val after = examples(inserted.asReversed(), WorldBookInjectionPosition.AfterExamples)
@@ -764,15 +902,21 @@ class DialoguePromptBuilder(
     private fun buildAuthorNote(
         note: AuthorNoteDto,
         lore: List<WorldBookMatchDto>,
-        character: String,
-        user: String,
+        macroContext: SillyTavernMacroContext,
+        alreadyExpandedLore: Boolean,
     ): InChatPrompt? {
         if (!note.enabled) return null
         val ordered = lore.filter { it.position?.isAuthorNote == true }.sortedByDescending { it.insertionOrder }.asReversed()
-        val parts = ordered.filter { it.position == WorldBookInjectionPosition.BeforeAuthorNote }.map { it.excerpt } +
-            note.text.trim().take(AuthorNoteDto.MAX_TEXT_LENGTH) +
-            ordered.filter { it.position == WorldBookInjectionPosition.AfterAuthorNote }.map { it.excerpt }
-        val text = expandSillyTavernNames(parts.filter(String::isNotBlank).joinToString("\n"), character, user)
+        fun expandPart(text: String, expanded: Boolean) =
+            if (expanded) text else expandSillyTavernMacros(text, macroContext)
+        val parts = ordered.filter { it.position == WorldBookInjectionPosition.BeforeAuthorNote }.map {
+            expandPart(it.excerpt, alreadyExpandedLore)
+        } +
+            expandSillyTavernMacros(note.text.trim().take(AuthorNoteDto.MAX_TEXT_LENGTH), macroContext) +
+            ordered.filter { it.position == WorldBookInjectionPosition.AfterAuthorNote }.map {
+                expandPart(it.excerpt, alreadyExpandedLore)
+            }
+        val text = parts.filter(String::isNotBlank).joinToString("\n")
         return text.takeIf(String::isNotBlank)?.let { InChatPrompt(note.depth.coerceIn(0, 10_000), note.role, it) }
     }
 

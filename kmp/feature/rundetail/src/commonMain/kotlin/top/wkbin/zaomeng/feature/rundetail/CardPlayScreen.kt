@@ -237,6 +237,7 @@ internal fun CardPlayScreen(
                                     onRetry = { profileRetry++ },
                                     onEditMetadata = { metadataEditor = CardSettingsEditor.Author },
                                     onEditCharacterNote = { metadataEditor = CardSettingsEditor.CharacterNote },
+                                    onEditRegexScripts = { metadataEditor = CardSettingsEditor.RegexScripts },
                                 )
                                 2 -> {
                                     Card(Modifier.fillMaxWidth()) {
@@ -252,16 +253,9 @@ internal fun CardPlayScreen(
                                                     enabled = !state.exporting,
                                                 )
                                             }
-                                            item {
-                                                CardConfigAction(
-                                                    if (showManagement) "收起书卷管理" else "书卷管理",
-                                                    "故事资料与高级操作",
-                                                    onClick = { showManagement = !showManagement },
-                                                )
-                                            }
                                         }
                                     }
-                                    if (showManagement) management()
+                                    management()
                                 }
                             }
                             if (selectedTab == 0) {
@@ -328,6 +322,7 @@ internal fun CardPlayScreen(
         when (metadataEditor) {
             CardSettingsEditor.Author -> CardMetadataEditor(metadata, { viewModel.updateCardMetadata(persona.name, it) }, closeEditor)
             CardSettingsEditor.CharacterNote -> CardCharacterNoteEditor(metadata, { viewModel.updateCardMetadata(persona.name, it) }, closeEditor)
+            CardSettingsEditor.RegexScripts -> CardRegexScriptsEditor(metadata, { viewModel.updateCardMetadata(persona.name, it) }, closeEditor)
             null -> Unit
         }
     }
@@ -531,7 +526,7 @@ private fun CardConfigAction(title: String, description: String, onClick: () -> 
     )
 }
 
-private enum class CardSettingsEditor { Author, CharacterNote }
+private enum class CardSettingsEditor { Author, CharacterNote, RegexScripts }
 
 @Composable
 private fun CardSettings(
@@ -540,6 +535,7 @@ private fun CardSettings(
     onRetry: () -> Unit,
     onEditMetadata: () -> Unit,
     onEditCharacterNote: () -> Unit,
+    onEditRegexScripts: () -> Unit,
 ) {
     when {
         result == null -> CircularProgressIndicator(modifier = Modifier.size(24.dp), size = 24.dp)
@@ -564,15 +560,24 @@ private fun CardSettings(
                     else -> "深度 ${note.depth} · ${note.role.characterNoteLabel}"
                 }
                 Card(Modifier.fillMaxWidth()) {
-                    if (metadata.characterNoteTruncated) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("角色注记", style = COUITheme.textStyles.bodyM)
-                            Text(noteSummary, style = COUITheme.textStyles.bodyXS)
-                        }
-                    } else {
-                        CardListGroup {
+                    CardListGroup {
+                        if (metadata.characterNoteTruncated) {
+                            item {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("角色注记", style = COUITheme.textStyles.bodyM)
+                                    Text(noteSummary, style = COUITheme.textStyles.bodyXS)
+                                }
+                            }
+                        } else {
                             item { CardConfigAction("角色注记", noteSummary, onEditCharacterNote) }
                         }
+                        val enabledRegexCount = metadata.regexScripts.count { !it.disabled }
+                        val regexSummary = if (metadata.regexScripts.isEmpty()) {
+                            "未配置"
+                        } else {
+                            "共 ${metadata.regexScripts.size} 条 · 已启用 $enabledRegexCount 条"
+                        }
+                        item { CardConfigAction("正则脚本", regexSummary, onEditRegexScripts) }
                     }
                 }
             }

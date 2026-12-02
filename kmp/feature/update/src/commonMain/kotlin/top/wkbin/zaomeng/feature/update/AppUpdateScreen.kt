@@ -65,14 +65,14 @@ fun AppUpdateScreen(
                     }
                     item(key = "startup_check") {
                         SwitchPreference(
-                            title = "关闭启动时检查更新",
+                            title = "启动时自动检查更新",
                             summary = if (startupUpdateCheckDisabled) {
-                                "应用启动时不自动检查，可随时手动检查"
+                                "已关闭，可随时点击上方手动检查"
                             } else {
                                 "应用启动时自动检查新版本"
                             },
-                            checked = startupUpdateCheckDisabled,
-                            onCheckedChange = onStartupUpdateCheckDisabledChange,
+                            checked = !startupUpdateCheckDisabled,
+                            onCheckedChange = { enabled -> onStartupUpdateCheckDisabledChange(!enabled) },
                         )
                     }
                     if (update != null) {
@@ -106,11 +106,11 @@ fun AppUpdateScreen(
 }
 
 private fun updateStatusText(state: AppUpdateUiState, downloadStatus: AppUpdateDownloadStatus): String = when {
-    state.checking -> "正在检查 GitHub Release"
+    state.checking -> "正在检查新版本"
     state.availableUpdate != null -> "发现 ${state.availableUpdate.version} 新版本，${downloadActionText(downloadStatus)}"
     state.error.isNotBlank() -> "检查失败，点击重试"
     state.message.isNotBlank() -> state.message
-    else -> "检查 GitHub Release 中的最新版本"
+    else -> "检查是否有可用的新版本"
 }
 
 private fun downloadActionText(status: AppUpdateDownloadStatus): String = when (status) {

@@ -72,7 +72,6 @@ fun ChatDisplaySettingsCard(
     LaunchedEffect(preferences.compactMode) { compactMode = preferences.compactMode }
 
     fun persist(change: suspend () -> Unit) {
-        if (saving) return
         scope.launch {
             saving = true
             error = ""
@@ -203,7 +202,7 @@ fun ChatDisplaySettingsCard(
             }
         }
 
-        PreferenceCategory(title = "调试显示")
+        PreferenceCategory(title = "模型输出")
         Card(
             modifier = Modifier
                 .padding(horizontal = AppDimens.screenPadding)

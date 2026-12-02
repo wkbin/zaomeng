@@ -101,7 +101,9 @@ import top.wkbin.zaomeng.platform.rememberClipboardTextWriter
 import top.wkbin.zaomeng.platform.rememberPlatformImage
 import top.wkbin.zaomeng.ui.graphics.decodeImageBitmap
 import top.wkbin.zaomeng.ui.format.toLocalDateTimeDisplay
-import top.wkbin.zaomeng.ui.coui.isWideWindow
+import top.wkbin.zaomeng.ui.coui.AppWindowSizeClass
+import top.wkbin.zaomeng.ui.coui.rememberWindowDimensions
+import top.wkbin.zaomeng.ui.coui.rememberWindowSizeClass
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.contentOrNull
@@ -131,7 +133,10 @@ fun ChatScreen(
     onSelectSession: (String) -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val wideLayout = isWideWindow()
+    val (windowWidth, _) = rememberWindowDimensions()
+    val sizeClass = rememberWindowSizeClass()
+    val showSessionPane = sizeClass == AppWindowSizeClass.Expanded
+    val sessionPaneWidth = if (windowWidth >= 1100.dp) 288.dp else 248.dp
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
     var toolsOpen by rememberSaveable { mutableStateOf(false) }
@@ -210,11 +215,12 @@ fun ChatScreen(
             blurRadius = state.chatDisplay.backgroundBlurRadius,
         )
         Row(Modifier.fillMaxSize()) {
-            if (wideLayout) {
+            if (showSessionPane) {
                 ChatSessionPane(
                     sessions = state.runSessions,
                     activeSessionId = sessionId,
                     onSelect = onSelectSession,
+                    paneWidth = sessionPaneWidth,
                 )
             }
             Box(Modifier.weight(1f)) {
@@ -364,6 +370,7 @@ fun ChatScreen(
                 onBranchScene = viewModel::branchFromScene,
                 onUpdateBranchMeta = viewModel::updateBranchMeta,
                 onUpdateAuthorNote = viewModel::updateAuthorNote,
+                onUpdateGroupSettings = viewModel::updateGroupSettings,
                 onToggleMainlineEvent = viewModel::setMainlineEventLocked,
                 onOpenExistingBranch = { branchSessionId ->
                     toolsOpen = false

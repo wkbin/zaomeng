@@ -205,6 +205,7 @@ data class DialogueSessionDto(
     @SerialName("muted_characters") val mutedCharacters: List<String> = emptyList(),
     @SerialName("story_recap") val storyRecap: StoryRecapDto? = null,
     @SerialName("author_note") val authorNote: AuthorNoteDto = AuthorNoteDto(),
+    @SerialName("group_settings") val groupSettings: GroupChatSettingsDto = GroupChatSettingsDto(),
 )
 
 @Serializable
@@ -303,6 +304,7 @@ data class TranscriptItemDto(
     val seq: Int = -1,
     val speaker: String = "",
     val message: String = "",
+    @SerialName("display_message") val displayMessage: String? = null,
     @SerialName("inner_thought") val innerThought: String = "",
     val role: String = "character",
     @SerialName("turn_id") val turnId: String = "",
@@ -602,3 +604,23 @@ data class PlotEventPresetDto(
     val event: String = "",
     @SerialName("recommended_action") val recommendedAction: String = "advance",
 )
+
+@Serializable
+enum class GroupActivationStrategy(val sillyTavernId: Int) {
+    @SerialName("natural") Natural(0),
+    @SerialName("list") List(1),
+    @SerialName("manual") Manual(2),
+    @SerialName("pooled") Pooled(3),
+}
+
+@Serializable
+data class GroupChatSettingsDto(
+    @SerialName("activation_strategy") val activationStrategy: GroupActivationStrategy = GroupActivationStrategy.Natural,
+    @SerialName("allow_self_responses") val allowSelfResponses: Boolean = false,
+    @SerialName("muted_characters") val mutedCharacters: List<String> = emptyList(),
+    val talkativeness: Map<String, Double> = emptyMap(),
+) {
+    companion object {
+        const val TALKATIVENESS_DEFAULT = 0.5
+    }
+}

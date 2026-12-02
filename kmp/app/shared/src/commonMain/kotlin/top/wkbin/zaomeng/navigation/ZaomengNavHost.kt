@@ -46,10 +46,7 @@ import top.wkbin.zaomeng.feature.settings.ModelProfileEditorViewModel
 import top.wkbin.zaomeng.feature.settings.ModelProfilesViewModel
 import top.wkbin.zaomeng.feature.settings.ModelSettingsScreen
 import top.wkbin.zaomeng.feature.settings.PluginsScreen
-import top.wkbin.zaomeng.feature.pluginbuilder.PluginBuilderScreen
 import top.wkbin.zaomeng.feature.settings.SettingsViewModel
-import top.wkbin.zaomeng.feature.settings.SettingsHomeScreen
-import top.wkbin.zaomeng.feature.settings.StartupRecoverySettingsScreen
 import top.wkbin.zaomeng.feature.cards.CardLibraryScreen
 import top.wkbin.zaomeng.feature.cards.CardLibraryViewModel
 import top.wkbin.zaomeng.feature.crossover.CrossoverScreen
@@ -81,7 +78,7 @@ import top.wkbin.zaomeng.ui.coui.isWideWindow
 @Composable
 fun ZaomengNavHost(
     appUpdateState: AppUpdateUiState = AppUpdateUiState(),
-    onCheckForAppUpdate: (Boolean) -> Unit = {},
+    onCheckForAppUpdate: ((Boolean) -> Unit)? = null,
     onDownloadAppUpdate: () -> Unit = {},
     startupUpdateCheckDisabled: Boolean = false,
     onStartupUpdateCheckDisabledChange: (Boolean) -> Unit = {},
@@ -152,7 +149,7 @@ fun ZaomengNavHost(
                             BookshelfScreen(
                                 viewModel = viewModel,
                                 onImport = { backStack.add(ImportBookDestination) },
-                                onOpenSettings = { backStack.add(ModelConfigurationDestination) },
+                                onOpenSettings = { backStack.add(ModelProfilesDestination) },
                                 onOpenRun = { runId -> backStack.add(RunDetailDestination(runId)) },
                             )
                         }
@@ -174,7 +171,12 @@ fun ZaomengNavHost(
                             onOpenCards = { backStack.add(CardLibraryDestination) },
                             onOpenCrossover = { backStack.add(CrossoverDestination) },
                             onOpenLibrary = { backStack.add(OnlineLibraryDestination) },
-                            onOpenSettings = { backStack.add(ModelSettingsDestination) },
+                            onOpenModelSettings = { backStack.add(ModelProfilesDestination) },
+                            onOpenPlugins = { backStack.add(PluginsDestination) },
+                            onOpenAppearance = { backStack.add(AppearanceSettingsDestination) },
+                            onOpenChatDisplay = { backStack.add(ChatDisplaySettingsDestination) },
+                            onOpenAppUpdate = onCheckForAppUpdate?.let { { backStack.add(AppUpdateDestination) } },
+                            onOpenAppSupport = { backStack.add(AppSupportSettingsDestination) },
                         )
                     }
                 }
@@ -184,37 +186,18 @@ fun ZaomengNavHost(
                 ImportBookScreen(
                     viewModel = viewModel,
                     onBack = popBack,
-                    onOpenSettings = { backStack.add(ModelConfigurationDestination) },
+                    onOpenSettings = { backStack.add(ModelProfilesDestination) },
                     onOpenOnlineLibrary = { backStack.add(OnlineLibraryDestination) },
                     onRunCreated = { runId -> backStack.add(RunDetailDestination(runId)) },
-                )
-            }
-            entry(ModelSettingsDestination) {
-                SettingsHomeScreen(
-                    showBackButton = true,
-                    onBack = popBack,
-                    onOpenModelSettings = { backStack.add(ModelConfigurationDestination) },
-                    onOpenChatDisplay = { backStack.add(ChatDisplaySettingsDestination) },
-                    onOpenPlugins = { backStack.add(PluginsDestination) },
-                    onOpenAppearance = { backStack.add(AppearanceSettingsDestination) },
-                    onOpenStartupRecovery = { backStack.add(StartupRecoverySettingsDestination) },
-                    onOpenAppSupport = { backStack.add(AppSupportSettingsDestination) },
-                    onOpenAppUpdate = { backStack.add(AppUpdateDestination) },
                 )
             }
             entry(ChatDisplaySettingsDestination) {
                 ChatDisplaySettingsScreen(filesDir = platform.filesDir, onBack = popBack)
             }
             entry(AppearanceSettingsDestination) {
-                AppearanceSettingsScreen(
-                    onBack = popBack,
-                    onBuiltInBackHandlingEnabledChange = onBuiltInBackHandlingEnabledChange,
-                )
+                AppearanceSettingsScreen(onBack = popBack)
             }
-            entry(StartupRecoverySettingsDestination) {
-                StartupRecoverySettingsScreen(onBack = popBack)
-            }
-            entry(ModelConfigurationDestination) {
+            entry(ModelProfilesDestination) {
                 val viewModel: ModelProfilesViewModel = koinViewModel()
                 ModelSettingsScreen(
                     viewModel = viewModel,
@@ -237,11 +220,7 @@ fun ZaomengNavHost(
                 PluginsScreen(
                     filesDir = platform.filesDir,
                     onBack = popBack,
-                    onOpenBuilder = { backStack.add(PluginBuilderDestination) },
                 )
-            }
-            entry(PluginBuilderDestination) {
-                PluginBuilderScreen(onBack = popBack)
             }
             entry(AppSupportSettingsDestination) {
                 val viewModel: SettingsViewModel = koinViewModel()
@@ -254,7 +233,7 @@ fun ZaomengNavHost(
                 AppUpdateScreen(
                     state = appUpdateState,
                     onBack = popBack,
-                    onCheck = { onCheckForAppUpdate(true) },
+                    onCheck = { onCheckForAppUpdate?.invoke(true) },
                     onDownload = onDownloadAppUpdate,
                     startupUpdateCheckDisabled = startupUpdateCheckDisabled,
                     onStartupUpdateCheckDisabledChange = onStartupUpdateCheckDisabledChange,
@@ -315,7 +294,10 @@ fun ZaomengNavHost(
                 RedistillScreen(
                     viewModel = viewModel,
                     onBack = popBack,
-                    onStarted = { backStack.removeLastOrNull() },
+                    onStarted = {
+                        backStack.removeLastOrNull()
+                        runDetailRefreshEpoch.value += 1
+                    },
                 )
             }
             addEntryProvider(clazz = OriginalKnowledgeDestination::class) { destination ->

@@ -10,6 +10,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.suqi8.coui.kmp.basic.Button
+import io.github.suqi8.coui.kmp.basic.ButtonDefaults
+import io.github.suqi8.coui.kmp.basic.TagView
+import io.github.suqi8.coui.kmp.basic.TagViewDefaults
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.TextButton
 import io.github.suqi8.coui.kmp.theme.COUITheme
@@ -25,22 +28,33 @@ internal fun SceneRow(
     onSwitch: (String, String, Boolean) -> Unit,
 ) {
     val title = card.preview.stringValue("title").ifBlank { card.fields.stringValue("title") }
-    Column(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title.ifBlank { "未命名场景" }, fontWeight = FontWeight.Medium)
-                Text(
-                    listOf(card.preview.stringValue("location"), card.preview.stringValue("atmosphere"))
-                        .filter(String::isNotBlank).joinToString(" · "),
-                    style = COUITheme.textStyles.bodyXS,
-                    color = COUITheme.colorScheme.labelSecondary,
-                )
+                val subtitle = listOf(card.preview.stringValue("location"), card.preview.stringValue("atmosphere"))
+                    .filter(String::isNotBlank).joinToString(" · ")
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        subtitle,
+                        style = COUITheme.textStyles.bodyXS,
+                        color = COUITheme.colorScheme.labelSecondary,
+                    )
+                }
             }
             if (recommended) {
-                Text(
-                    "推荐",
-                    style = COUITheme.textStyles.description,
-                    color = COUITheme.colorScheme.primaryText,
+                TagView(
+                    text = "推荐",
+                    colors = TagViewDefaults.tagViewColors(
+                        containerColor = COUITheme.colorScheme.containerThemeHalftone,
+                        contentColor = COUITheme.colorScheme.primaryText,
+                    ),
                 )
             }
         }
@@ -49,12 +63,13 @@ internal fun SceneRow(
                 text = "切换",
                 onClick = { onSwitch(card.cardId, transition, false) },
                 modifier = Modifier.weight(1f),
-                enabled = enabled && transition.isNotBlank(),
+                enabled = enabled,
             )
             Button(
                 onClick = { onSwitch(card.cardId, transition, true) },
                 modifier = Modifier.weight(1f),
-                enabled = enabled && transition.isNotBlank(),
+                enabled = enabled,
+                colors = ButtonDefaults.buttonColorsPrimary(),
             ) { Text("切换并续写") }
         }
     }

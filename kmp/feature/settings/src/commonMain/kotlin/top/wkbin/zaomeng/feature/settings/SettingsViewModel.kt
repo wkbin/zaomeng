@@ -119,10 +119,6 @@ class SettingsViewModel(
     private val mutableState = MutableStateFlow(SettingsUiState())
     val state: StateFlow<SettingsUiState> = mutableState.asStateFlow()
 
-    init {
-        load()
-    }
-
     fun load() = launchRequest(
         before = { it.copy(loading = true, error = "") },
         onSuccess = { settings -> applySettings(settings, loading = false) },

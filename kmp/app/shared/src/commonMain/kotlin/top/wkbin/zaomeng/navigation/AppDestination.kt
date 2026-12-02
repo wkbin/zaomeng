@@ -13,12 +13,6 @@ import kotlinx.serialization.Serializable
 data object TopLevelDestination : NavKey
 
 @Serializable
-data object BookshelfDestination : NavKey
-
-@Serializable
-data object MoreDestination : NavKey
-
-@Serializable
 data object ImportBookDestination : NavKey
 
 @Serializable
@@ -28,10 +22,7 @@ data object OnlineLibraryDestination : NavKey
 data object CrossoverDestination : NavKey
 
 @Serializable
-data object ModelSettingsDestination : NavKey
-
-@Serializable
-data object ModelConfigurationDestination : NavKey
+data object ModelProfilesDestination : NavKey
 
 @Serializable
 data class ModelProfileEditorDestination(val profileId: String = "") : NavKey
@@ -43,13 +34,7 @@ data object ChatDisplaySettingsDestination : NavKey
 data object PluginsDestination : NavKey
 
 @Serializable
-data object PluginBuilderDestination : NavKey
-
-@Serializable
 data object AppearanceSettingsDestination : NavKey
-
-@Serializable
-data object StartupRecoverySettingsDestination : NavKey
 
 @Serializable
 data object AppSupportSettingsDestination : NavKey

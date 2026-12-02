@@ -31,7 +31,6 @@ import top.wkbin.zaomeng.data.preferences.ThemeMode
 import top.wkbin.zaomeng.data.preferences.UI_SCALE_DEFAULT
 import top.wkbin.zaomeng.data.preferences.UI_SCALE_MAX
 import top.wkbin.zaomeng.data.preferences.UI_SCALE_MIN
-import top.wkbin.zaomeng.platform.backHandlingToggleSupported
 import top.wkbin.zaomeng.ui.coui.CouiPage
 import top.wkbin.zaomeng.ui.coui.CouiTopBarStyle
 import top.wkbin.zaomeng.ui.coui.isWideWindow
@@ -39,24 +38,28 @@ import top.wkbin.zaomeng.ui.theme.ThemeSeedColor
 
 private val themeColorEntries = ThemeSeedColor.entries.map { ListPreferenceEntry(text = it.displayName) }
 
+val ThemeMode.displayName: String
+    get() = when (this) {
+        ThemeMode.SYSTEM -> "跟随系统"
+        ThemeMode.LIGHT -> "浅色模式"
+        ThemeMode.DARK -> "深色模式"
+    }
+
 @Composable
 fun AppearanceSettingsScreen(
     onBack: () -> Unit,
-    /** 内置导航返回处理开关切换回调（仅 Android 显示开关），由平台入口持久化。 */
-    onBuiltInBackHandlingEnabledChange: (Boolean) -> Unit = {},
     preferencesRepository: AppPreferencesRepository = koinInject(),
 ) {
     val themeMode by preferencesRepository.themeMode.collectAsStateWithLifecycle(ThemeMode.SYSTEM)
     val themeSeedColorArgb by preferencesRepository.themeSeedColorArgb.collectAsStateWithLifecycle(0L)
     val dynamicColorEnabled by preferencesRepository.dynamicColorEnabled.collectAsStateWithLifecycle(false)
     val uiScale by preferencesRepository.uiScale.collectAsStateWithLifecycle(UI_SCALE_DEFAULT)
-    val builtInBackHandlingEnabled by preferencesRepository.builtInBackHandlingEnabled.collectAsStateWithLifecycle(true)
     var uiScaleDraft by remember { mutableFloatStateOf(uiScale) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(uiScale) { uiScaleDraft = uiScale }
 
     CouiPage(
-        title = "外观",
+        title = "外观与主题",
         topBarStyle = CouiTopBarStyle.Small,
         onBack = onBack,
         wide = isWideWindow(),
@@ -79,10 +82,31 @@ fun AppearanceSettingsScreen(
                             )
                         }
                     }
+                }
+            }
+        }
+        item(key = "seed_color") {
+            PreferenceCategory(title = "配色")
+            Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+                CardListGroup {
+                    item(key = "theme_seed_color") {
+                        ListPreference(
+                            title = "主题色",
+                            entries = themeColorEntries,
+                            selectedIndex = ThemeSeedColor.entries.indexOfFirst { it.argb == themeSeedColorArgb },
+                            cancelButtonText = "取消",
+                            startAction = {
+                                Box(Modifier.size(20.dp).background(COUITheme.colorScheme.primary, CircleShape))
+                            },
+                            onSelectedIndexChange = { index ->
+                                scope.launch { preferencesRepository.setThemeSeedColor(ThemeSeedColor.entries[index].argb) }
+                            },
+                        )
+                    }
                     item(key = "dynamic_color") {
                         SwitchPreference(
                             title = "动态取色",
-                            summary = "使用主题色生成整套色板。选择默认色时，支持的设备会使用系统色板。",
+                            summary = "使用主题色生成整套色板；选择默认色时优先跟随系统色板。",
                             checked = dynamicColorEnabled,
                             onCheckedChange = { enabled ->
                                 scope.launch { preferencesRepository.setDynamicColorEnabled(enabled) }
@@ -90,23 +114,6 @@ fun AppearanceSettingsScreen(
                         )
                     }
                 }
-            }
-        }
-        item(key = "seed_color") {
-            PreferenceCategory(title = "配色")
-            Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
-                ListPreference(
-                    title = "主题色",
-                    entries = themeColorEntries,
-                    selectedIndex = ThemeSeedColor.entries.indexOfFirst { it.argb == themeSeedColorArgb },
-                    cancelButtonText = "取消",
-                    startAction = {
-                        Box(Modifier.size(20.dp).background(COUITheme.colorScheme.primary, CircleShape))
-                    },
-                    onSelectedIndexChange = { index ->
-                        scope.launch { preferencesRepository.setThemeSeedColor(ThemeSeedColor.entries[index].argb) }
-                    },
-                )
             }
         }
         item(key = "ui_scale") {
@@ -123,19 +130,6 @@ fun AppearanceSettingsScreen(
                     valueText = "${(uiScaleDraft * 100).toInt()}%",
                     valueRange = UI_SCALE_MIN..UI_SCALE_MAX,
                 )
-            }
-        }
-        if (backHandlingToggleSupported()) {
-            item(key = "system") {
-                PreferenceCategory(title = "系统")
-                Card(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
-                    SwitchPreference(
-                        title = "内置返回处理",
-                        summary = "开启后由 Navigation3 处理应用内返回并使用内置返回动画。",
-                        checked = builtInBackHandlingEnabled,
-                        onCheckedChange = onBuiltInBackHandlingEnabledChange,
-                    )
-                }
             }
         }
     }

@@ -112,6 +112,9 @@ import top.wkbin.zaomeng.platform.rememberClipboardTextWriter
 import top.wkbin.zaomeng.platform.rememberPlatformImage
 import top.wkbin.zaomeng.ui.graphics.decodeImageBitmap
 import top.wkbin.zaomeng.ui.format.toLocalDateTimeDisplay
+import top.wkbin.zaomeng.ui.coui.AppWindowSizeClass
+import top.wkbin.zaomeng.ui.coui.rememberWindowDimensions
+import top.wkbin.zaomeng.ui.coui.rememberWindowSizeClass
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.contentOrNull
@@ -142,6 +145,18 @@ internal fun TranscriptBubble(
     val canBranch = item.turnId.isNotBlank()
     var menuExpanded by remember(item.turnId, item.message) { mutableStateOf(false) }
     val verticalPadding = if (displayPreferences.compactMode) 6.dp else 9.dp
+    val (windowWidth, _) = rememberWindowDimensions()
+    val sizeClass = rememberWindowSizeClass()
+    val maxBubbleWidth = when (sizeClass) {
+        AppWindowSizeClass.Compact -> (windowWidth * 0.78f).coerceIn(220.dp, 340.dp)
+        AppWindowSizeClass.Medium -> 440.dp
+        AppWindowSizeClass.Expanded -> 560.dp
+    }
+    val maxCenterCardWidth = when (sizeClass) {
+        AppWindowSizeClass.Compact -> 480.dp
+        AppWindowSizeClass.Medium -> 540.dp
+        AppWindowSizeClass.Expanded -> 640.dp
+    }
     val messageStyle = COUITheme.textStyles.bodyM.copy(
         fontSize = COUITheme.textStyles.bodyM.fontSize * displayPreferences.fontSizeScale,
     )
@@ -191,7 +206,7 @@ internal fun TranscriptBubble(
                     }
                 }
                 RoleplayMessageContent(
-                    text = item.message,
+                    text = item.displayMessage ?: item.message,
                     style = readingStyle,
                     baseColor = COUITheme.colorScheme.labelPrimary,
                     modifier = Modifier.fillMaxWidth().then(
@@ -239,7 +254,7 @@ internal fun TranscriptBubble(
             Box {
                 Surface(
                     modifier = Modifier
-                        .widthIn(max = 520.dp)
+                        .widthIn(max = maxCenterCardWidth)
                         .combinedClickable(
                             onClick = {},
                             onLongClick = { if (!streaming) menuExpanded = true },
@@ -259,7 +274,7 @@ internal fun TranscriptBubble(
                         val narrationStyle = messageStyle.copy(fontStyle = FontStyle.Italic)
                         val narrationColor = COUITheme.colorScheme.labelPrimary
                         RoleplayMessageContent(
-                            text = item.message,
+                            text = item.displayMessage ?: item.message,
                             modifier = Modifier.padding(top = 3.dp),
                             style = narrationStyle,
                             baseColor = narrationColor,
@@ -289,7 +304,7 @@ internal fun TranscriptBubble(
             Box {
                 Surface(
                     modifier = Modifier
-                        .widthIn(max = 520.dp)
+                        .widthIn(max = maxCenterCardWidth)
                         .combinedClickable(
                             onClick = {},
                             onLongClick = { if (!streaming) menuExpanded = true },
@@ -320,7 +335,7 @@ internal fun TranscriptBubble(
                             )
                         }
                         ParentheticalMessageText(
-                            text = item.message,
+                            text = item.displayMessage ?: item.message,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 3.dp),
@@ -395,7 +410,7 @@ internal fun TranscriptBubble(
             Box {
                 Surface(
                     modifier = Modifier
-                        .widthIn(max = 340.dp)
+                        .widthIn(max = maxBubbleWidth)
                         .combinedClickable(
                             onClick = {},
                             onLongClick = { if (!streaming) menuExpanded = true },
@@ -421,7 +436,7 @@ internal fun TranscriptBubble(
                         )
                         if (isUser) {
                             ParentheticalMessageText(
-                                text = item.message,
+                                text = item.displayMessage ?: item.message,
                                 modifier = Modifier.padding(top = 3.dp),
                                 style = messageStyle,
                                 baseColor = COUITheme.colorScheme.labelPrimary,
@@ -429,7 +444,7 @@ internal fun TranscriptBubble(
                         } else {
                             val replyColor = COUITheme.colorScheme.labelPrimary
                             RoleplayMessageContent(
-                                text = item.message,
+                                text = item.displayMessage ?: item.message,
                                 modifier = Modifier.padding(top = 3.dp),
                                 style = messageStyle,
                                 baseColor = replyColor,
