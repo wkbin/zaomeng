@@ -347,13 +347,22 @@ internal fun Transcript(
                             ) {
                                 item.worldBookMatches.forEach { match ->
                                     Column {
-                                        val source = if (match.source == "character_book") "卡内世界书" else "独立世界书"
+                                        val source = when (match.source) {
+                                            "character_book" -> "卡内世界书"
+                                            "world_book" -> "独立世界书"
+                                            "run_world_book" -> "书卷绑定世界书"
+                                            "global_world_book" -> "全局世界书"
+                                            "chat_world_book" -> "会话世界书"
+                                            "persona_world_book" -> "人设世界书"
+                                            else -> match.source
+                                        }
+                                        val bookLabel = match.bookName.takeIf { it.isNotBlank() }?.let { "（$it）" }.orEmpty()
                                         val trigger = when {
                                             match.forcedActivation -> "正文指令强制触发"
                                             match.stickyActive -> "粘滞"
                                             else -> match.keywords.joinToString("、").ifBlank { "常驻" }
                                         }
-                                        Text("${match.title} · $source · $trigger", style = COUITheme.textStyles.buttonM)
+                                        Text("${match.title} · $source$bookLabel · $trigger", style = COUITheme.textStyles.buttonM)
                                         if (match.recursionDepth > 0) {
                                             Text("递归触发 · 第 ${match.recursionDepth} 层", style = COUITheme.textStyles.bodyXS)
                                         }

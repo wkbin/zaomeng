@@ -2,6 +2,7 @@ package top.wkbin.zaomeng.ktor.services
 
 import top.wkbin.zaomeng.data.api.AuthorNoteDto
 import top.wkbin.zaomeng.data.api.GroupChatSettingsDto
+import top.wkbin.zaomeng.data.api.SessionWorldBookBindingsDto
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.encodeToString
@@ -408,6 +409,45 @@ class SessionManagementService(
                 current +
                     ("group_settings" to Json.encodeToJsonElement(GroupChatSettingsDto.serializer(), normalized)) +
                     ("muted_characters" to JsonArray(muted.map(::JsonPrimitive))),
+            )
+        }
+        return normalized
+    }
+
+    /** 更新会话级世界书绑定（chat / persona 槽位与会话内停用的全局世界书）。 */
+    fun updateWorldBookBindings(
+        runId: String,
+        sessionId: String,
+        bindings: SessionWorldBookBindingsDto,
+    ): SessionWorldBookBindingsDto {
+        val library = WorldBookLibraryService(storageService)
+        val chatBookId = bindings.chatWorldBookId?.trim()?.takeIf(String::isNotEmpty)?.also { id ->
+            PathSafety.validateStorageId(id, "chat_world_book_id")
+            require(library.exists(id)) { "指定的会话世界书不存在。" }
+        }
+        val personaBookId = bindings.personaWorldBookId?.trim()?.takeIf(String::isNotEmpty)?.also { id ->
+            PathSafety.validateStorageId(id, "persona_world_book_id")
+            require(library.exists(id)) { "指定的人设世界书不存在。" }
+        }
+        val disabledGlobal = bindings.disabledGlobalBookIds.asSequence()
+            .map(String::trim)
+            .filter(String::isNotEmpty)
+            .distinct()
+            .toList()
+        require(disabledGlobal.size <= WorldBookLibraryService.MAX_LIBRARY_WORLD_BOOKS) {
+            "停用的全局世界书数量超过上限。"
+        }
+        for (bookId in disabledGlobal) {
+            PathSafety.validateStorageId(bookId, "disabled_global_book_id")
+        }
+        val normalized = SessionWorldBookBindingsDto(
+            chatWorldBookId = chatBookId,
+            personaWorldBookId = personaBookId,
+            disabledGlobalBookIds = disabledGlobal,
+        )
+        storageService.updateSessionManifest(runId, sessionId) { current ->
+            JsonObject(
+                current + ("world_book_bindings" to Json.encodeToJsonElement(SessionWorldBookBindingsDto.serializer(), normalized)),
             )
         }
         return normalized

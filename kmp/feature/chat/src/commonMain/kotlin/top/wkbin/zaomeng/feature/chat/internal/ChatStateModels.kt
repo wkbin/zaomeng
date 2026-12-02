@@ -14,6 +14,7 @@ import top.wkbin.zaomeng.data.api.MemoryQualityReportDto
 import top.wkbin.zaomeng.data.api.DialogueSessionDto
 import top.wkbin.zaomeng.data.api.DialogueStreamEvent
 import top.wkbin.zaomeng.data.api.ChatSearchResultDto
+import top.wkbin.zaomeng.data.api.GlobalWorldBookSummaryDto
 import top.wkbin.zaomeng.data.api.ReusableCardDto
 import top.wkbin.zaomeng.data.api.TranscriptItemDto
 import top.wkbin.zaomeng.data.preferences.AppPreferencesRepository
@@ -139,6 +140,7 @@ data class ChatUiState(
     val runSessions: List<DialogueSessionDto> = emptyList(),
     val avatarBytes: Map<String, ByteArray> = emptyMap(),
     val sceneCards: List<ReusableCardDto> = emptyList(),
+    val globalWorldBooks: List<GlobalWorldBookSummaryDto> = emptyList(),
     val pluginActions: List<ChatPluginAction> = emptyList(),
     val generationEnhancers: List<ChatGenerationEnhancer> = emptyList(),
     val toolOptions: List<ChatToolOption> = emptyList(),

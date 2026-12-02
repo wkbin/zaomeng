@@ -5,6 +5,7 @@ import io.ktor.client.request.delete
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.patch
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
@@ -42,10 +43,17 @@ import top.wkbin.zaomeng.data.api.ManagedWorldBooksDto
 import top.wkbin.zaomeng.data.api.SetWorldBookRecursionRequest
 import top.wkbin.zaomeng.data.api.SillyTavernPreviewDto
 import top.wkbin.zaomeng.data.api.SillyTavernPreviewRequest
+import top.wkbin.zaomeng.data.api.GlobalWorldBookSummaryDto
+import top.wkbin.zaomeng.data.api.GlobalWorldBooksResponse
+import top.wkbin.zaomeng.data.api.ImportGlobalWorldBookRequest
+import top.wkbin.zaomeng.data.api.RunWorldBookBindingsDto
+import top.wkbin.zaomeng.data.api.SessionWorldBookBindingsDto
 import top.wkbin.zaomeng.data.api.TestWorldBooksRequest
+import top.wkbin.zaomeng.data.api.UpdateGlobalWorldBookRequest
 import top.wkbin.zaomeng.data.api.WorldBookCharacterFilter
 import top.wkbin.zaomeng.data.api.WorldBookEntryPlacement
 import top.wkbin.zaomeng.data.api.WorldBookTestDto
+import top.wkbin.zaomeng.ktor.routes.sessionManagementRoutes
 import top.wkbin.zaomeng.data.api.WorldBookGroupSettings
 import top.wkbin.zaomeng.data.api.WorldBookKeywordMatching
 import top.wkbin.zaomeng.data.api.WorldBookSecondaryLogic
@@ -915,6 +923,120 @@ class WorldBookImportRouteTest {
                 val exportedStandalone = service.exportWorldBook(runId, "world_book")
                     .getValue("entries").jsonObject.getValue("1").jsonObject
                 assertFalse("characterFilter" in exportedStandalone)
+            }
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun `global library run bindings save to library and session world book routes enforce validation`() {
+        val path = File.createTempFile("zaomeng-wb-lib-routes-", ".db").apply { deleteOnExit() }.absolutePath.toPath()
+        val db = buildZaomengDatabase(getDatabaseBuilder(path))
+        try {
+            val documents = RoomDocumentStore(db)
+            val storage = StorageService(path, documents, DomainStore(path, db.domainDao(), documents))
+            val packages = RunPackageService(storage)
+            val dialogue = DialogueService(storage)
+            val sessions = SessionManagementService(storage, dialogue)
+            val card = encode("""{"spec":"chara_card_v2","data":{"name":"林晚","first_mes":"请进。","character_book":{
+                "name":"茶馆旧志","entries":[{"keys":["雨"],"content":"茶馆避雨。"}]
+            }}}""")
+            val runId = packages.importPackage(ImportRunPackageRequest("card.json", card)).getValue("run_id").jsonPrimitive.content
+            val opened = kotlinx.coroutines.runBlocking {
+                sessions.openDialogueSession(runId = runId, mode = "insert", participants = listOf("林晚"))
+            }
+            val sessionId = opened.getValue("session_id").jsonPrimitive.content
+            try {
+                testApplication {
+                    application {
+                        install(ContentNegotiation) { json() }
+                        routing {
+                            runManagementRoutes(RunManagementService(storage), packages)
+                            sessionManagementRoutes(sessions)
+                        }
+                    }
+                    val savedResp = client.post("/api/web/runs/$runId/world-books/character_book/save-to-library")
+                    assertEquals(HttpStatusCode.Created, savedResp.status)
+                    val savedSummary = Json.decodeFromString<GlobalWorldBookSummaryDto>(savedResp.bodyAsText())
+                    assertEquals("茶馆旧志", savedSummary.name)
+                    assertEquals(1, savedSummary.entryCount)
+
+                    val importedResp = client.post("/api/web/world-books") {
+                        contentType(ContentType.Application.Json)
+                        setBody(Json.encodeToString(ImportGlobalWorldBookRequest(
+                            filename = "global-rain.json",
+                            contentBase64 = encode("""{"name":"全局雨令","entries":[{"key":["雨"],"content":"全城收伞。","order":500}]}"""),
+                            globalEnabled = true,
+                        )))
+                    }
+                    assertEquals(HttpStatusCode.Created, importedResp.status)
+                    val globalSummary = Json.decodeFromString<GlobalWorldBookSummaryDto>(importedResp.bodyAsText())
+                    assertTrue(globalSummary.globalEnabled)
+
+                    val listResp = client.get("/api/web/world-books")
+                    assertEquals(HttpStatusCode.OK, listResp.status)
+                    assertEquals(2, Json.decodeFromString<GlobalWorldBooksResponse>(listResp.bodyAsText()).items.size)
+
+                    val bindResp = client.put("/api/web/runs/$runId/world-books/bindings") {
+                        contentType(ContentType.Application.Json)
+                        setBody(Json.encodeToString(RunWorldBookBindingsDto(listOf(savedSummary.bookId))))
+                    }
+                    assertEquals(HttpStatusCode.OK, bindResp.status)
+                    assertEquals(listOf(savedSummary.bookId), Json.decodeFromString<ManagedWorldBooksDto>(bindResp.bodyAsText()).boundBookIds)
+
+                    val testWithGlobal = client.post("/api/web/runs/$runId/world-books/test") {
+                        contentType(ContentType.Application.Json)
+                        setBody(Json.encodeToString(TestWorldBooksRequest(text = "雨", includeGlobal = true)))
+                    }
+                    assertEquals(HttpStatusCode.OK, testWithGlobal.status)
+                    val withGlobalMatches = Json.decodeFromString<WorldBookTestDto>(testWithGlobal.bodyAsText()).entries
+                    assertTrue(withGlobalMatches.any { it.source == "global_world_book" && it.bookName == "全局雨令" && it.status == "injected" })
+
+                    val testNoGlobal = client.post("/api/web/runs/$runId/world-books/test") {
+                        contentType(ContentType.Application.Json)
+                        setBody(Json.encodeToString(TestWorldBooksRequest(text = "雨", includeGlobal = false)))
+                    }
+                    assertEquals(HttpStatusCode.OK, testNoGlobal.status)
+                    val noGlobalMatches = Json.decodeFromString<WorldBookTestDto>(testNoGlobal.bodyAsText()).entries
+                    assertFalse(noGlobalMatches.any { it.source == "global_world_book" })
+
+                    val patchedResp = client.patch("/api/web/world-books/${globalSummary.bookId}") {
+                        contentType(ContentType.Application.Json)
+                        setBody(Json.encodeToString(UpdateGlobalWorldBookRequest(name = "城南雨令", globalEnabled = false)))
+                    }
+                    assertEquals(HttpStatusCode.OK, patchedResp.status)
+                    val patched = Json.decodeFromString<GlobalWorldBookSummaryDto>(patchedResp.bodyAsText())
+                    assertEquals("城南雨令", patched.name)
+                    assertFalse(patched.globalEnabled)
+
+                    val exportResp = client.get("/api/web/world-books/${globalSummary.bookId}/export")
+                    assertEquals(HttpStatusCode.OK, exportResp.status)
+                    assertTrue("全城收伞。" in exportResp.bodyAsText())
+
+                    val invalidSessionBind = client.put("/api/web/runs/$runId/dialogue/sessions/$sessionId/world-books") {
+                        contentType(ContentType.Application.Json)
+                        setBody(Json.encodeToString(SessionWorldBookBindingsDto(chatWorldBookId = "wb-missing")))
+                    }
+                    assertEquals(HttpStatusCode.BadRequest, invalidSessionBind.status)
+
+                    val sessionBindResp = client.put("/api/web/runs/$runId/dialogue/sessions/$sessionId/world-books") {
+                        contentType(ContentType.Application.Json)
+                        setBody(Json.encodeToString(SessionWorldBookBindingsDto(
+                            chatWorldBookId = globalSummary.bookId,
+                            disabledGlobalBookIds = listOf(savedSummary.bookId),
+                        )))
+                    }
+                    assertEquals(HttpStatusCode.OK, sessionBindResp.status)
+                    val savedSessionBindings = Json.decodeFromString<SessionWorldBookBindingsDto>(sessionBindResp.bodyAsText())
+                    assertEquals(globalSummary.bookId, savedSessionBindings.chatWorldBookId)
+
+                    val deleteResp = client.delete("/api/web/world-books/${globalSummary.bookId}")
+                    assertEquals(HttpStatusCode.OK, deleteResp.status)
+                    assertEquals(1, Json.decodeFromString<GlobalWorldBooksResponse>(client.get("/api/web/world-books").bodyAsText()).items.size)
+                }
+            } finally {
+                kotlinx.coroutines.runBlocking { dialogue.deleteSessionData(runId, sessionId) }
             }
         } finally {
             db.close()

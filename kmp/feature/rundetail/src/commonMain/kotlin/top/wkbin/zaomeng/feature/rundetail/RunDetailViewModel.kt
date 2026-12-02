@@ -14,12 +14,14 @@ import top.wkbin.zaomeng.data.api.UpdateSillyTavernCardMetadataRequest
 import top.wkbin.zaomeng.domain.sessions.CreateDialogueSessionCommand
 import top.wkbin.zaomeng.domain.sessions.CreateDialogueSessionUseCase
 import top.wkbin.zaomeng.data.api.ExportedRunPackage
+import top.wkbin.zaomeng.data.api.GlobalWorldBookSummaryDto
 import top.wkbin.zaomeng.data.api.ManagedWorldBookDto
 import top.wkbin.zaomeng.data.api.ManagedWorldBooksDto
 import top.wkbin.zaomeng.data.api.SetWorldBookEntryRequest
 import top.wkbin.zaomeng.data.api.EditWorldBookEntryRequest
 import top.wkbin.zaomeng.data.api.CreateWorldBookEntryRequest
 import top.wkbin.zaomeng.data.api.SetWorldBookRecursionRequest
+import top.wkbin.zaomeng.data.api.UpdateGlobalWorldBookRequest
 import top.wkbin.zaomeng.data.api.WorldBookTestDto
 import top.wkbin.zaomeng.data.api.TestWorldBooksRequest
 import top.wkbin.zaomeng.platform.cropAvatarBytes
@@ -80,6 +82,7 @@ data class AvatarCrop(
 
 data class WorldBooksUiState(
     val data: ManagedWorldBooksDto? = null,
+    val globalBooks: List<GlobalWorldBookSummaryDto> = emptyList(),
     val busy: Boolean = false,
     val error: String = "",
     val result: WorldBookTestDto? = null,
@@ -154,7 +157,37 @@ class RunDetailViewModel(
     fun consumeStartedCardChat() = mutableState.update { it.copy(startedCardChat = null) }
 
     fun loadWorldBooks() = worldBookAction {
-        it.copy(data = runs.listWorldBooks(runId), result = null)
+        it.copy(
+            data = runs.listWorldBooks(runId),
+            globalBooks = runCatching { runs.listGlobalWorldBooks() }.getOrDefault(it.globalBooks),
+            result = null,
+        )
+    }
+
+    fun toggleGlobalWorldBook(bookId: String, enabled: Boolean) = worldBookAction {
+        val updated = runs.updateGlobalWorldBook(bookId, UpdateGlobalWorldBookRequest(globalEnabled = enabled))
+        it.copy(
+            globalBooks = it.globalBooks.map { item -> if (item.bookId == bookId) updated else item },
+            result = null,
+        )
+    }
+
+    fun deleteGlobalWorldBook(bookId: String) = worldBookAction {
+        runs.deleteGlobalWorldBook(bookId)
+        val remaining = it.globalBooks.filterNot { item -> item.bookId == bookId }
+        val updatedData = it.data?.let { current ->
+            current.copy(boundBookIds = current.boundBookIds.filterNot { id -> id == bookId })
+        }
+        it.copy(data = updatedData, globalBooks = remaining, result = null)
+    }
+
+    fun saveWorldBookToLibrary(source: String) = worldBookAction {
+        runs.saveWorldBookToLibrary(runId, source)
+        it.copy(globalBooks = runs.listGlobalWorldBooks(), result = null)
+    }
+
+    fun updateRunWorldBookBindings(boundBookIds: List<String>) = worldBookAction {
+        it.copy(data = runs.updateRunWorldBookBindings(runId, boundBookIds), result = null)
     }
 
     fun testWorldBooks(input: TestWorldBooksRequest) = worldBookAction {

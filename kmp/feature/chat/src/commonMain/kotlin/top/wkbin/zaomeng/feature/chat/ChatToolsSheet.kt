@@ -43,6 +43,7 @@ import top.wkbin.zaomeng.data.api.AuthorNoteDto
 import top.wkbin.zaomeng.data.api.DialogueMemoryDto
 import top.wkbin.zaomeng.data.api.GroupChatSettingsDto
 import top.wkbin.zaomeng.data.api.ReusableCardDto
+import top.wkbin.zaomeng.data.api.SessionWorldBookBindingsDto
 import top.wkbin.zaomeng.feature.chat.insights.*
 import top.wkbin.zaomeng.ui.theme.AppDimens
 
@@ -61,6 +62,8 @@ fun ChatToolsSheet(
     onUpdateBranchMeta: (String, Boolean) -> Unit,
     onUpdateAuthorNote: (AuthorNoteDto) -> Unit,
     onUpdateGroupSettings: (GroupChatSettingsDto) -> Unit = {},
+    onLoadGlobalWorldBooks: () -> Unit = {},
+    onUpdateWorldBookBindings: (SessionWorldBookBindingsDto) -> Unit = {},
     onToggleMainlineEvent: (String, Boolean) -> Unit,
     onOpenExistingBranch: (String) -> Unit,
     onLoadScenes: () -> Unit,
@@ -81,9 +84,11 @@ fun ChatToolsSheet(
     var branchMetaDialog by remember { mutableStateOf(false) }
     var authorNoteDialog by remember(state.sessionId) { mutableStateOf(false) }
     var groupSettingsDialog by remember(state.sessionId) { mutableStateOf(false) }
+    var worldBooksDialog by remember(state.sessionId) { mutableStateOf(false) }
     var showPromptPreview by remember(state.sessionId) { mutableStateOf(false) }
     var pendingAuthorNote by remember(state.sessionId) { mutableStateOf<AuthorNoteDto?>(null) }
     var pendingGroupSettings by remember(state.sessionId) { mutableStateOf<GroupChatSettingsDto?>(null) }
+    var pendingWorldBookBindings by remember(state.sessionId) { mutableStateOf<SessionWorldBookBindingsDto?>(null) }
     var branchLabel by remember(state.session?.sessionId) {
         mutableStateOf(state.session?.branchMeta?.stringValue("label").orEmpty())
     }
@@ -138,6 +143,28 @@ fun ChatToolsSheet(
             onDismiss = {
                 groupSettingsDialog = false
                 pendingGroupSettings = null
+            },
+        )
+    }
+    LaunchedEffect(session?.worldBookBindings, pendingWorldBookBindings, state.toolBusy) {
+        if (pendingWorldBookBindings != null && session?.worldBookBindings == pendingWorldBookBindings && state.toolBusy.isBlank()) {
+            worldBooksDialog = false
+            pendingWorldBookBindings = null
+        }
+    }
+    if (worldBooksDialog && session != null) {
+        SessionWorldBooksDialog(
+            current = session.worldBookBindings,
+            globalBooks = state.globalWorldBooks,
+            saving = state.toolBusy == "world_book_bindings",
+            error = state.error.takeIf { pendingWorldBookBindings != null }.orEmpty(),
+            onSave = {
+                pendingWorldBookBindings = it
+                onUpdateWorldBookBindings(it)
+            },
+            onDismiss = {
+                worldBooksDialog = false
+                pendingWorldBookBindings = null
             },
         )
     }
@@ -272,6 +299,16 @@ fun ChatToolsSheet(
                                                 title = "作者注释",
                                                 enabled = toolsEnabled,
                                                 onClick = { authorNoteDialog = true },
+                                            )
+                                        }
+                                        item {
+                                            ArrowPreference(
+                                                title = "会话世界书绑定",
+                                                enabled = toolsEnabled,
+                                                onClick = {
+                                                    onLoadGlobalWorldBooks()
+                                                    worldBooksDialog = true
+                                                },
                                             )
                                         }
                                         if (session.participants.size > 1) {

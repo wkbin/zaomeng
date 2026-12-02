@@ -13,6 +13,7 @@ import top.wkbin.zaomeng.data.api.DialogueMemoryDto
 import top.wkbin.zaomeng.data.api.DialogueSessionDto
 import top.wkbin.zaomeng.data.api.AuthorNoteDto
 import top.wkbin.zaomeng.data.api.GroupChatSettingsDto
+import top.wkbin.zaomeng.data.api.SessionWorldBookBindingsDto
 
 /** Owns Chat tool execution, stale-request guards, and recovery-aware mutations. */
 internal class ChatToolsDelegate(
@@ -238,6 +239,27 @@ internal class ChatToolsDelegate(
                         mutedCharacters = saved.mutedCharacters,
                     ),
                     notice = "群聊调度已保存。",
+                )
+            }
+        }
+    }
+
+    fun loadGlobalWorldBooks() {
+        val state = currentState()
+        if (state.toolBusy.isNotBlank()) return
+        runTool("global_world_books") {
+            val books = sessions.listGlobalWorldBooks()
+            updateState { it.copy(globalWorldBooks = books) }
+        }
+    }
+
+    fun updateWorldBookBindings(bindings: SessionWorldBookBindingsDto) {
+        runTool("world_book_bindings") {
+            val saved = sessions.updateWorldBookBindings(runId, sessionId, bindings)
+            updateState {
+                it.copy(
+                    session = it.session?.copy(worldBookBindings = saved),
+                    notice = "会话世界书绑定已保存。",
                 )
             }
         }

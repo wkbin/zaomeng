@@ -76,8 +76,13 @@ internal fun DialoguePromptPreviewDialog(preview: DialoguePromptPreviewDto, onDi
                             val source = when (entry.source) {
                                 "character_book" -> "卡内世界书"
                                 "world_book" -> "书卷世界书"
+                                "run_world_book" -> "书卷绑定世界书"
+                                "global_world_book" -> "全局世界书"
+                                "chat_world_book" -> "会话世界书"
+                                "persona_world_book" -> "人设世界书"
                                 else -> entry.source
                             }
+                            val sourceWithBook = listOf(source, entry.bookName).filter(String::isNotBlank).joinToString(" · ")
                             val placement = when (entry.position) {
                                 WorldBookInjectionPosition.AtDepth -> "深度 ${entry.injectionDepth ?: 4} · ${entry.injectionRole?.chatRole ?: "system"}"
                                 WorldBookInjectionPosition.Outlet -> "Outlet ${entry.outletName.orEmpty()}"
@@ -91,7 +96,7 @@ internal fun DialoguePromptPreviewDialog(preview: DialoguePromptPreviewDto, onDi
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(entry.title.ifBlank { "未命名条目" }, style = COUITheme.textStyles.buttonS)
-                                Text(listOf(source, placement).filter(String::isNotBlank).joinToString(" · "), style = COUITheme.textStyles.bodyXS)
+                                Text(listOf(sourceWithBook, placement).filter(String::isNotBlank).joinToString(" · "), style = COUITheme.textStyles.bodyXS)
                                 SelectionContainer { Text(entry.excerpt) }
                             }
                         }

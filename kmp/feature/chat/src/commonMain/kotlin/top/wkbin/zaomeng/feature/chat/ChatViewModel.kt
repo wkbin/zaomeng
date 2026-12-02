@@ -871,6 +871,11 @@ class ChatViewModel(
     fun updateGroupSettings(settings: top.wkbin.zaomeng.data.api.GroupChatSettingsDto) =
         toolsDelegate.updateGroupSettings(settings)
 
+    fun loadGlobalWorldBooks() = toolsDelegate.loadGlobalWorldBooks()
+
+    fun updateWorldBookBindings(bindings: top.wkbin.zaomeng.data.api.SessionWorldBookBindingsDto) =
+        toolsDelegate.updateWorldBookBindings(bindings)
+
     fun setMainlineEventLocked(turnId: String, locked: Boolean) =
         toolsDelegate.setMainlineEventLocked(turnId, locked)
 

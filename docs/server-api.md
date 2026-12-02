@@ -186,15 +186,24 @@ SillyTavern 角色卡支持传统 JSON、V2/V3 JSON 和带 `chara`/`ccv3` 元数
 
 预览请求包含 `filename`、`content_base64` 和 `world_book`（独立世界书传 `true`）。可选 `target_run_id` 用于查询拟替换的独立世界书，可选 `test_text`（最多 2000 字符）用于试触发。此接口只读取数据。返回人物和开场信息、可映射字段、世界书条目数及暂不支持的规则；试触发附上 `injected_count` 和最多 50 个 `tested_entries`。试触发只扫描本次输入和拟导入文件，实际对话还使用近期消息、已挂载的其他条目和锁定的世界事实。条目状态为 `injected`、`budget`、`disabled`、`empty`、`no_keyword`、`secondary`、`probability`、`recursion_only` 或 `duplicate`。`probability` 表示匹配条件成立但未通过抽样。`recursion_only` 表示条目仍在等待递归。`trigger_probability` 表示用于筛选的百分比，`recursion_depth` 为 0 时表示直接扫描，正数表示第几轮递归扫描。
 
-卡内和独立世界书支持正文开头独占一行的 `@@activate` 和 `@@dont_activate`。前者跳过关键词条件，后者阻止触发，两者同时出现时优先强制触发。停用、生成类型、延迟、冷却、递归限制、分组、概率和预算仍按各自的规则处理。正文开头连续的 `@@` 指令行只在预览与生成时去除，编辑和导出保留原文。试触发结果用 `decorator_suppressed` 标记被正文指令禁止触发的条目，用可选布尔字段 `forced_activation` 标记由指令触发的候选，字段默认关闭。
+卡内和独立世界书支持正文开头连续独占一行的 `@@` 指令（也支持所有兼容来源）：`@@activate`（强制触发）、`@@dont_activate`（禁止触发，与前者同在时优先强制触发）、`@@depth <整数>`（在聊天深度注入，`0..10000`）、`@@role <system|user|assistant>`（或 `0/1/2`）、`@@scan_depth <整数>`（覆盖扫描深度）、`@@position` / `@@inject_at`（支持 `before_char`、`after_char`、`before_author_note`/`before_an`、`after_author_note`/`after_an`、`before_examples`/`before_em`、`after_examples`/`after_em`、`at_depth`/`in_chat`、`outlet:<名称>`）、`@@outlet <名称>`、`@@additional_keys <逗号分隔关键词>`、`@@exclude_keys <逗号分隔排除词>`（任一命中即抑制）、`@@exclude_keys_all <逗号分隔排除词>`（全部命中才抑制）、`@@activate_only_after <消息数>`、`@@activate_only_every <间隔消息数>` 和 `@@ignore_on_max_context`（取消该条目的 `ignore_budget` 豁免）。前面指令未识别或参数无效时，紧跟的 `@@@` 备选指令会退掉一个 `@` 顺延生效。正文开头连续的 `@@` 指令行只在预览与生成时去除，编辑和导出保留原文。试触发结果用 `decorator_suppressed` 标记被正文指令禁止或周期/排除词抑制的条目，用可选布尔字段 `forced_activation` 标记由 `@@activate` 触发的候选，字段默认关闭。
 
-已挂载的世界书通过以下接口管理。书卷不存在时返回 `404`，无效参数返回 `400`。
+世界书现支持全局世界书库及多作用域绑定，合并评估时按 `会话世界书 (chat_world_book) > 人设世界书 (persona_world_book) > 角色卡 / 书卷世界书 (character_book / world_book / run_world_book) > 全局启用槽位 (global_world_book)` 的优先级顺序排列并按 `book_id` 去重；响应中的 `WorldBookMatchDto` 附带可选 `book_name`。
+
+全局世界书库与已挂载世界书通过以下接口管理。书卷或世界书不存在时返回 `404`，无效参数返回 `400`。
 
 | 方法 | 路径 | 请求 | 成功响应 |
 |---|---|---|---|
-| GET | `/api/web/runs/{run_id}/world-books` | 无 | `200 ManagedWorldBooksDto`，包含来源、版本、条目和 `recursion_enabled` |
+| GET | `/api/web/world-books` | 无 | `200 GlobalWorldBooksResponse`，列出全局库中的世界书摘要与全局开关状态 |
+| POST | `/api/web/world-books` | `ImportGlobalWorldBookRequest`（`filename`、`.json` 内容 `content_base64`、可选 `name`、`global_enabled`） | `201 GlobalWorldBookSummaryDto` |
+| PATCH | `/api/web/world-books/{book_id}` | `UpdateGlobalWorldBookRequest`（可选 `name`、`global_enabled`） | `200 GlobalWorldBookSummaryDto` |
+| DELETE | `/api/web/world-books/{book_id}` | 无 | `200 {"status":"deleted"}` |
+| GET | `/api/web/world-books/{book_id}/export` | 无 | `200` SillyTavern 独立世界书 JSON 附件 |
+| GET | `/api/web/runs/{run_id}/world-books` | 无 | `200 ManagedWorldBooksDto`，包含来源、版本、条目、`recursion_enabled` 及 `bound_book_ids` |
+| PUT | `/api/web/runs/{run_id}/world-books/bindings` | `{"bound_book_ids":["wb-…"]}`（最多 16 项） | `200 ManagedWorldBooksDto` |
+| POST | `/api/web/runs/{run_id}/world-books/{source}/save-to-library` | 来源为 `character_book` 或 `world_book` | `201 GlobalWorldBookSummaryDto`，将当前挂载世界书另存为全局库条目 |
 | GET | `/api/web/runs/{run_id}/world-books/{source}/export` | 来源为 `character_book` 或 `world_book` | `200` SillyTavern 独立世界书 JSON 附件；来源不存在为 `404` |
-| POST | `/api/web/runs/{run_id}/world-books/test` | `{"text":"测试台词","history":[],"message_count":1,"generation_type":"normal","active_characters":null}`，仅台词必填 | `200 WorldBookTestDto`，用已挂载的世界书试触发，最多返回 50 个条目结果；每项的 `source` 标明是 `character_book` 还是 `world_book` |
+| POST | `/api/web/runs/{run_id}/world-books/test` | `{"text":"测试台词","history":[],"message_count":1,"generation_type":"normal","active_characters":null,"include_global":true,"chat_world_book_id":null,"persona_world_book_id":null}`，仅台词必填 | `200 WorldBookTestDto`，同时评估已挂载来源与启用的全局/绑定槽位，最多返回 50 个条目结果 |
 | PATCH | `/api/web/runs/{run_id}/world-books/{source}/entries/{index}` | `{"revision":"…","enabled":false}`；来源为 `character_book` 或 `world_book`，序号从 0 开始 | `200 ManagedWorldBooksDto`；书或条目不存在为 `404` |
 | PATCH | `/api/web/runs/{run_id}/world-books/{source}/entries/{index}/content` | `revision` 必填，且至少传一项条目设置 | `200 ManagedWorldBooksDto`；内容无效为 `400`，书或条目不存在为 `404`，版本过期为 `409` |
 | POST | `/api/web/runs/{run_id}/world-books/{source}/entries` | 必填 `revision`、`content`、`keywords`；其余条目设置可选 | `200 ManagedWorldBooksDto`；内容无效或超过条目上限为 `400`，世界书不存在为 `404`，版本过期为 `409` |
@@ -315,11 +324,14 @@ SillyTavern 角色卡支持传统 JSON、V2/V3 JSON 和带 `chara`/`ccv3` 元数
 | PATCH | `/api/web/runs/{run_id}/dialogue/sessions/{session_id}/title` | `{"title":"新标题"}` | `200` 更新后的会话对象 |
 | PUT | `/api/web/runs/{run_id}/dialogue/sessions/{session_id}/author-note` | `{"text":"保持简洁。","enabled":true,"depth":4,"role":"system","interval":1,"position":"in_chat"}` | `200` 已保存的注释；内容超过 4000 字符、深度超出 0 至 10000 或间隔小于 1 返回 `400`，会话不存在返回 `404` |
 | PUT | `/api/web/runs/{run_id}/dialogue/sessions/{session_id}/group-settings` | `{"activation_strategy":"natural","allow_self_responses":false,"muted_characters":[],"talkativeness":{"林晚":0.8}}` | `200` 已保存的 `GroupChatSettingsDto`（同步更新 `muted_characters`）；健谈度超出 `0.0..1.0` 返回 `400`，会话不存在返回 `404` |
+| PUT | `/api/web/runs/{run_id}/dialogue/sessions/{session_id}/world-books` | `{"chat_world_book_id":"wb-…","persona_world_book_id":"wb-…","disabled_global_book_ids":[]}` | `200 SessionWorldBookBindingsDto`；引用不存在的世界书返回 `400`，会话不存在返回 `404` |
 | POST | `/api/web/runs/{run_id}/dialogue/sessions/{session_id}/prepare` | `PrepareDialogueTurnRequest` | `200` 写入待处理用户消息后的会话对象 |
 
 单个或批量删除会话时，Ktor 会先停止并等待该会话的记忆派生和摘要任务，再移除会话。删除后，迟到的对话回执和轮次写入不会重新创建会话目录。
 
 群聊发言调度（`group_settings`）支持 `activation_strategy`（`natural` 自然顺序、`list` 列表顺序、`pooled` 池化轮转、`manual` 手动点名）、`allow_self_responses`（是否允许上一轮刚开口的角色连续接话）、`muted_characters`（静音成员名单）以及各成员 `talkativeness`（`0.0..1.0`，默认 `0.5`，角色卡可由 `extensions.talkativeness` 提供默认值）。会话对象同时返回 `group_settings` 与同步后的 `muted_characters`。
+
+会话世界书绑定（`world_book_bindings`）包含当前会话专用 `chat_world_book_id`、覆盖人设卡 `world_book_id`（自我卡或 `self_profile.world_book_id`）的 `persona_world_book_id`，以及在本会话内屏蔽的全局世界书 ID 列表 `disabled_global_book_ids`。SillyTavern JSONL 导出与导入同步读取 `chat_metadata.world_info`，按全局库世界书名称自动关联 `chat_world_book_id`。
 
 会话的 `author_note.interval` 默认是 1，每轮触发。大于 1 时，当该会话的用户消息总数为间隔的正整数倍，才注入作者注释及其前后的世界书条目。计入本轮实际发送的用户消息和归档中的用户消息，角色回复与自动续写不增加计数。`enabled: false` 停用注释及其前后的世界书条目。
 

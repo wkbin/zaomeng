@@ -371,6 +371,8 @@ fun ChatScreen(
                 onUpdateBranchMeta = viewModel::updateBranchMeta,
                 onUpdateAuthorNote = viewModel::updateAuthorNote,
                 onUpdateGroupSettings = viewModel::updateGroupSettings,
+                onLoadGlobalWorldBooks = viewModel::loadGlobalWorldBooks,
+                onUpdateWorldBookBindings = viewModel::updateWorldBookBindings,
                 onToggleMainlineEvent = viewModel::setMainlineEventLocked,
                 onOpenExistingBranch = { branchSessionId ->
                     toolsOpen = false

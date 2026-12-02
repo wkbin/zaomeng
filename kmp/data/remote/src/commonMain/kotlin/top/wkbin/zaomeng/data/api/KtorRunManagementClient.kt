@@ -5,6 +5,7 @@ import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.request.patch
+import io.ktor.client.request.put
 import io.ktor.client.request.parameter
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
@@ -93,6 +94,36 @@ class KtorRunManagementClient(
     suspend fun exportWorldBook(runId: String, source: String): HttpResponse = request { endpoint ->
         http.client.get(url(endpoint, "/api/web/runs/${runId.encodeURLPathPart()}/world-books/${source.encodeURLPathPart()}/export"))
     }
+
+    suspend fun listGlobalWorldBooks(): GlobalWorldBooksResponse = request { endpoint ->
+        http.client.get(url(endpoint, "/api/web/world-books"))
+    }.body()
+
+    suspend fun importGlobalWorldBook(payload: ImportGlobalWorldBookRequest): GlobalWorldBookSummaryDto = request { endpoint ->
+        http.client.post(url(endpoint, "/api/web/world-books")) { setBody(payload) }
+    }.body()
+
+    suspend fun updateGlobalWorldBook(bookId: String, payload: UpdateGlobalWorldBookRequest): GlobalWorldBookSummaryDto =
+        request { endpoint ->
+            http.client.patch(url(endpoint, "/api/web/world-books/${bookId.encodeURLPathPart()}")) { setBody(payload) }
+        }.body()
+
+    suspend fun deleteGlobalWorldBook(bookId: String): DeleteStatusDto = request { endpoint ->
+        http.client.delete(url(endpoint, "/api/web/world-books/${bookId.encodeURLPathPart()}"))
+    }.body()
+
+    suspend fun saveWorldBookToLibrary(runId: String, source: String): GlobalWorldBookSummaryDto = request { endpoint ->
+        http.client.post(
+            url(endpoint, "/api/web/runs/${runId.encodeURLPathPart()}/world-books/${source.encodeURLPathPart()}/save-to-library"),
+        )
+    }.body()
+
+    suspend fun updateRunWorldBookBindings(runId: String, payload: RunWorldBookBindingsDto): ManagedWorldBooksDto =
+        request { endpoint ->
+            http.client.put(url(endpoint, "/api/web/runs/${runId.encodeURLPathPart()}/world-books/bindings")) {
+                setBody(payload)
+            }
+        }.body()
 
     suspend fun get(runId: String): RunManifestDto = request { endpoint ->
         http.client.get(url(endpoint, "/api/web/runs/$runId"))

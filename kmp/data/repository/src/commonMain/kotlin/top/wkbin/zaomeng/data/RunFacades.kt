@@ -5,11 +5,14 @@ import top.wkbin.zaomeng.data.api.CrossoverParticipantRequest
 import top.wkbin.zaomeng.data.api.DeleteRunResponse
 import top.wkbin.zaomeng.data.api.DeleteStatusDto
 import top.wkbin.zaomeng.data.api.ExportedRunPackage
+import top.wkbin.zaomeng.data.api.GlobalWorldBookSummaryDto
+import top.wkbin.zaomeng.data.api.ImportGlobalWorldBookRequest
 import top.wkbin.zaomeng.data.api.LibraryPackageImportDto
 import top.wkbin.zaomeng.data.api.RedistillSuggestionsDto
 import top.wkbin.zaomeng.data.api.RelationDetailsDto
 import top.wkbin.zaomeng.data.api.RelationItemDto
 import top.wkbin.zaomeng.data.api.RunManifestDto
+import top.wkbin.zaomeng.data.api.RunWorldBookBindingsDto
 import top.wkbin.zaomeng.data.api.SamplingPlanDto
 import top.wkbin.zaomeng.data.api.SillyTavernPreviewDto
 import top.wkbin.zaomeng.data.api.ManagedWorldBooksDto
@@ -17,6 +20,7 @@ import top.wkbin.zaomeng.data.api.SetWorldBookEntryRequest
 import top.wkbin.zaomeng.data.api.EditWorldBookEntryRequest
 import top.wkbin.zaomeng.data.api.CreateWorldBookEntryRequest
 import top.wkbin.zaomeng.data.api.SetWorldBookRecursionRequest
+import top.wkbin.zaomeng.data.api.UpdateGlobalWorldBookRequest
 import top.wkbin.zaomeng.data.api.WorldBookTestDto
 import top.wkbin.zaomeng.data.api.TestWorldBooksRequest
 import top.wkbin.zaomeng.data.api.SaveWorldFactRequest
@@ -67,6 +71,24 @@ interface RunRepository {
     suspend fun deleteWorldBookEntry(runId: String, source: String, index: Int, revision: String): ManagedWorldBooksDto
     suspend fun setWorldBookRecursion(runId: String, source: String, request: SetWorldBookRecursionRequest): ManagedWorldBooksDto
     suspend fun removeStandaloneWorldBook(runId: String, revision: String): ManagedWorldBooksDto
+
+    suspend fun listGlobalWorldBooks(): List<GlobalWorldBookSummaryDto> = emptyList()
+    suspend fun importGlobalWorldBook(
+        filename: String,
+        bytes: ByteArray,
+        name: String = "",
+        globalEnabled: Boolean = false,
+    ): GlobalWorldBookSummaryDto = throw UnsupportedOperationException("Global world book import is unavailable.")
+    suspend fun updateGlobalWorldBook(
+        bookId: String,
+        request: UpdateGlobalWorldBookRequest,
+    ): GlobalWorldBookSummaryDto = throw UnsupportedOperationException("Global world book update is unavailable.")
+    suspend fun deleteGlobalWorldBook(bookId: String): DeleteStatusDto =
+        throw UnsupportedOperationException("Global world book delete is unavailable.")
+    suspend fun saveWorldBookToLibrary(runId: String, source: String): GlobalWorldBookSummaryDto =
+        throw UnsupportedOperationException("Saving world book to library is unavailable.")
+    suspend fun updateRunWorldBookBindings(runId: String, boundBookIds: List<String>): ManagedWorldBooksDto =
+        throw UnsupportedOperationException("Updating run world book bindings is unavailable.")
 
     suspend fun exportSillyTavernCard(runId: String, character: String, cacheDirectory: Path): ExportedRunPackage
     suspend fun exportWorldBook(runId: String, source: String, name: String, cacheDirectory: Path): ExportedRunPackage

@@ -180,6 +180,20 @@ class KtorSessionClient(
             }
         }.body()
 
+    suspend fun listGlobalWorldBooks(): GlobalWorldBooksResponse = request { endpoint ->
+        http.client.get(url(endpoint, "/api/web/world-books"))
+    }.body()
+
+    suspend fun updateWorldBookBindings(
+        runId: String,
+        sessionId: String,
+        bindings: SessionWorldBookBindingsDto,
+    ): SessionWorldBookBindingsDto = request { endpoint ->
+        http.client.put(url(endpoint, "/api/web/runs/$runId/dialogue/sessions/$sessionId/world-books")) {
+            setBody(bindings)
+        }
+    }.body()
+
     private suspend fun request(block: suspend (BackendEndpoint) -> HttpResponse): HttpResponse {
         val response = block(endpointProvider.requireKtorEndpoint())
         if (response.status.value !in 200..299) {

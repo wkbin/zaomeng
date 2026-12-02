@@ -110,10 +110,14 @@ internal fun WorldBookTestDialog(viewModel: RunDetailViewModel, state: WorldBook
                         val scope = when (entry.source) {
                             "character_book" -> "卡内世界书"
                             "world_book" -> "独立世界书"
+                            "run_world_book" -> "书卷绑定世界书"
+                            "global_world_book" -> "全局世界书"
+                            "chat_world_book" -> "会话世界书"
+                            "persona_world_book" -> "人设世界书"
                             else -> ""
                         }
                         if (scope.isNotEmpty()) {
-                            val name = bookNames[entry.source]?.name.orEmpty()
+                            val name = entry.bookName.ifBlank { bookNames[entry.source]?.name.orEmpty() }
                             Text(
                                 if (name.isBlank()) scope else "$scope · $name",
                                 color = COUITheme.colorScheme.labelSecondary,

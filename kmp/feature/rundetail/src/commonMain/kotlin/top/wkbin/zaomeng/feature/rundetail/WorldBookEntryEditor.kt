@@ -276,7 +276,11 @@ internal fun WorldBookEntryEditor(
                             maxLines = 8,
                             isError = invalidContent,
                         )
-                        if (invalidContent) FieldHint("正文须为 1 至 16000 字符。", error = true)
+                        FieldHint(
+                            text = if (invalidContent) "正文须为 1 至 16000 字符。"
+                            else "支持开头 @@activate / @@dont_activate / @@depth / @@role / @@scan_depth / @@inject_at 指令行。",
+                            error = invalidContent,
+                        )
                     }
                 }
                 item {

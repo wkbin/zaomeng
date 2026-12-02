@@ -1,7 +1,9 @@
 package top.wkbin.zaomeng.data
 
 import top.wkbin.zaomeng.data.api.AuthorNoteDto
+import top.wkbin.zaomeng.data.api.GlobalWorldBookSummaryDto
 import top.wkbin.zaomeng.data.api.GroupChatSettingsDto
+import top.wkbin.zaomeng.data.api.SessionWorldBookBindingsDto
 
 import io.ktor.client.statement.bodyAsChannel
 import kotlinx.coroutines.CancellationException
@@ -219,6 +221,18 @@ class SessionRepositoryImpl(
         settings: GroupChatSettingsDto,
     ): GroupChatSettingsDto = repositoryRequest {
         ktorSessions.updateGroupSettings(runId, sessionId, settings)
+    }
+
+    override suspend fun listGlobalWorldBooks(): List<GlobalWorldBookSummaryDto> = repositoryRequest {
+        ktorSessions.listGlobalWorldBooks().items
+    }
+
+    override suspend fun updateWorldBookBindings(
+        runId: String,
+        sessionId: String,
+        bindings: SessionWorldBookBindingsDto,
+    ): SessionWorldBookBindingsDto = repositoryRequest {
+        ktorSessions.updateWorldBookBindings(runId, sessionId, bindings)
     }
 
     override suspend fun recoverSession(

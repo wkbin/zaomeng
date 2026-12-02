@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.suqi8.coui.kmp.basic.BasicComponentDefaults
+import io.github.suqi8.coui.kmp.basic.Button
 import io.github.suqi8.coui.kmp.basic.ButtonDefaults
 import io.github.suqi8.coui.kmp.basic.Card
 import io.github.suqi8.coui.kmp.basic.DropdownImpl
@@ -90,6 +91,7 @@ internal fun WorldBooksScreen(
     var creatingEntrySource by rememberSaveable { mutableStateOf<String?>(null) }
     var removeBook by remember { mutableStateOf<ManagedWorldBookDto?>(null) }
     var deleteEntry by remember { mutableStateOf<WorldBookEntryDeletion?>(null) }
+    var showBindings by rememberSaveable { mutableStateOf(false) }
 
     val term = search.trim()
     val entries = remember(activeBook?.entries, term) {
@@ -113,7 +115,11 @@ internal fun WorldBooksScreen(
                     viewModel.clearWorldBookTest()
                     showTest = true
                 },
-                enabled = !state.busy && books.any { it.entries.isNotEmpty() },
+                enabled = !state.busy && (
+                    books.any { it.entries.isNotEmpty() } ||
+                        state.data?.boundBookIds?.isNotEmpty() == true ||
+                        state.globalBooks.any { it.globalEnabled }
+                    ),
             ) { Icon(COUIIcons.Play, "试触发世界书") }
             IconButton(
                 onClick = {
@@ -130,6 +136,7 @@ internal fun WorldBooksScreen(
                         exportEnabled = !exportState.exporting,
                         onRecursionChange = { viewModel.setWorldBookRecursion(activeBook, it) },
                         onExport = { viewModel.exportWorldBook(activeBook) },
+                        onSaveToLibrary = { viewModel.saveWorldBookToLibrary(activeBook.source) },
                         onRemove = { removeBook = activeBook },
                     )
                 }
@@ -213,6 +220,27 @@ internal fun WorldBooksScreen(
                                         } else "",
                                         onAction = viewModel::retryExportDestination,
                                     )
+                                }
+                            }
+                            state.data?.let { loadedData ->
+                                val boundCount = loadedData.boundBookIds.size
+                                val globalCount = state.globalBooks.count { it.globalEnabled }
+                                item(key = "bindings-entry") {
+                                    Button(
+                                        onClick = {
+                                            viewModel.clearWorldBookError()
+                                            showBindings = true
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        enabled = !state.busy,
+                                        colors = ButtonDefaults.buttonColors(),
+                                    ) {
+                                        Text(
+                                            "全局库与书卷绑定 · 本卷 $boundCount / 全局启用 $globalCount",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
                             if (state.data == null && state.error.isBlank()) {
@@ -453,6 +481,25 @@ internal fun WorldBooksScreen(
                 },
             )
         }
+        if (showBindings) {
+            val boundIds = state.data?.boundBookIds.orEmpty()
+            WorldBookBindingsDialog(
+                globalBooks = state.globalBooks,
+                boundBookIds = boundIds,
+                busy = state.busy,
+                error = state.error,
+                onToggleGlobal = viewModel::toggleGlobalWorldBook,
+                onToggleRunBinding = { bookId ->
+                    val next = if (bookId in boundIds) boundIds - bookId else boundIds + bookId
+                    viewModel.updateRunWorldBookBindings(next)
+                },
+                onDeleteGlobal = viewModel::deleteGlobalWorldBook,
+                onDismiss = {
+                    showBindings = false
+                    viewModel.clearWorldBookError()
+                },
+            )
+        }
     }
 
 }
@@ -517,6 +564,7 @@ private fun WorldBookActions(
     exportEnabled: Boolean,
     onRecursionChange: (Boolean) -> Unit,
     onExport: () -> Unit,
+    onSaveToLibrary: () -> Unit,
     onRemove: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
@@ -526,7 +574,7 @@ private fun WorldBookActions(
         }
         OverlayListPopup(show = menuOpen, onDismissRequest = { menuOpen = false }) {
             ListPopupColumn {
-                val optionSize = if (book.source == "world_book") 3 else 2
+                val optionSize = if (book.source == "world_book") 4 else 3
                 DropdownImpl(
                     text = if (book.recursionEnabled) "关闭递归触发" else "开启递归触发",
                     optionSize = optionSize,
@@ -548,12 +596,22 @@ private fun WorldBookActions(
                         onExport()
                     },
                 )
+                DropdownImpl(
+                    text = "保存到全局世界书库",
+                    optionSize = optionSize,
+                    isSelected = false,
+                    index = 2,
+                    onSelectedIndexChange = {
+                        menuOpen = false
+                        onSaveToLibrary()
+                    },
+                )
                 if (book.source == "world_book") {
                     DropdownImpl(
                         text = "移除独立世界书",
                         optionSize = optionSize,
                         isSelected = false,
-                        index = 2,
+                        index = 3,
                         onSelectedIndexChange = {
                             menuOpen = false
                             onRemove()

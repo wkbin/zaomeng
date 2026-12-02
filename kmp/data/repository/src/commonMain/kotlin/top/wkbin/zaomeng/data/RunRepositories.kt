@@ -13,6 +13,8 @@ import top.wkbin.zaomeng.data.api.DeleteRunResponse
 import top.wkbin.zaomeng.data.api.DeleteStatusDto
 import top.wkbin.zaomeng.data.api.EstimateSamplingRequest
 import top.wkbin.zaomeng.data.api.ExportedRunPackage
+import top.wkbin.zaomeng.data.api.GlobalWorldBookSummaryDto
+import top.wkbin.zaomeng.data.api.ImportGlobalWorldBookRequest
 import top.wkbin.zaomeng.data.api.ImportRunPackageRequest
 import top.wkbin.zaomeng.data.api.KtorRelationsClient
 import top.wkbin.zaomeng.data.api.KtorRunManagementClient
@@ -26,6 +28,7 @@ import top.wkbin.zaomeng.data.api.RelationDetailsDto
 import top.wkbin.zaomeng.data.api.RelationItemDto
 import top.wkbin.zaomeng.data.api.RestartRunRequest
 import top.wkbin.zaomeng.data.api.RunManifestDto
+import top.wkbin.zaomeng.data.api.RunWorldBookBindingsDto
 import top.wkbin.zaomeng.data.api.SamplingPlanDto
 import top.wkbin.zaomeng.data.api.SillyTavernPreviewDto
 import top.wkbin.zaomeng.data.api.SillyTavernPreviewRequest
@@ -34,6 +37,7 @@ import top.wkbin.zaomeng.data.api.SetWorldBookEntryRequest
 import top.wkbin.zaomeng.data.api.EditWorldBookEntryRequest
 import top.wkbin.zaomeng.data.api.CreateWorldBookEntryRequest
 import top.wkbin.zaomeng.data.api.SetWorldBookRecursionRequest
+import top.wkbin.zaomeng.data.api.UpdateGlobalWorldBookRequest
 import top.wkbin.zaomeng.data.api.WorldBookTestDto
 import top.wkbin.zaomeng.data.api.TestWorldBooksRequest
 import top.wkbin.zaomeng.data.api.SaveWorldFactRequest
@@ -179,6 +183,45 @@ class RunRepositoryImpl(
         source: String,
         request: SetWorldBookRecursionRequest,
     ): ManagedWorldBooksDto = repositoryRequest { ktorRunManagement.setWorldBookRecursion(runId, source, request) }
+
+    override suspend fun listGlobalWorldBooks(): List<GlobalWorldBookSummaryDto> = repositoryRequest {
+        ktorRunManagement.listGlobalWorldBooks().items
+    }
+
+    override suspend fun importGlobalWorldBook(
+        filename: String,
+        bytes: ByteArray,
+        name: String,
+        globalEnabled: Boolean,
+    ): GlobalWorldBookSummaryDto = changeGlobalWorldBook {
+        val base64 = withContext(Dispatchers.Default) { clientBase64Encode(bytes) }
+        ktorRunManagement.importGlobalWorldBook(ImportGlobalWorldBookRequest(filename, base64, name, globalEnabled))
+    }
+
+    override suspend fun updateGlobalWorldBook(
+        bookId: String,
+        request: UpdateGlobalWorldBookRequest,
+    ): GlobalWorldBookSummaryDto = changeGlobalWorldBook {
+        ktorRunManagement.updateGlobalWorldBook(bookId, request)
+    }
+
+    override suspend fun deleteGlobalWorldBook(bookId: String): DeleteStatusDto = changeGlobalWorldBook {
+        ktorRunManagement.deleteGlobalWorldBook(bookId)
+    }
+
+    override suspend fun saveWorldBookToLibrary(runId: String, source: String): GlobalWorldBookSummaryDto =
+        changeGlobalWorldBook { ktorRunManagement.saveWorldBookToLibrary(runId, source) }
+
+    override suspend fun updateRunWorldBookBindings(runId: String, boundBookIds: List<String>): ManagedWorldBooksDto =
+        changeWorldBookEntry { ktorRunManagement.updateRunWorldBookBindings(runId, RunWorldBookBindingsDto(boundBookIds)) }
+
+    private suspend fun <T> changeGlobalWorldBook(change: suspend () -> T): T = repositoryRequest {
+        try {
+            change()
+        } catch (error: KtorSessionRequestException) {
+            throw ApiRequestException(errorDetail(error.message, error.statusCode), error, error.statusCode)
+        }
+    }
 
     override suspend fun exportSillyTavernCard(runId: String, character: String, cacheDirectory: Path): ExportedRunPackage =
         repositoryRequest {

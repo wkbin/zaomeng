@@ -21,6 +21,12 @@ import top.wkbin.zaomeng.data.api.WorldBookGenerationType
 import top.wkbin.zaomeng.data.api.WorldBookScanSource
 import top.wkbin.zaomeng.data.api.WorldBookTestContext
 import top.wkbin.zaomeng.data.api.WorldBookCharacterFilter
+import top.wkbin.zaomeng.data.api.GlobalWorldBookSummaryDto
+import top.wkbin.zaomeng.data.api.ImportGlobalWorldBookRequest
+import top.wkbin.zaomeng.data.api.UpdateGlobalWorldBookRequest
+import top.wkbin.zaomeng.data.api.RunWorldBookBindingsDto
+import top.wkbin.zaomeng.data.api.SessionWorldBookBindingsDto
+import top.wkbin.zaomeng.data.api.ImportSillyTavernChatRequest
 import top.wkbin.zaomeng.data.api.UpdateCardGreetingRequest
 import top.wkbin.zaomeng.data.api.UpdateSillyTavernCardMetadataRequest
 import top.wkbin.zaomeng.data.api.SillyTavernCharacterNoteDto
@@ -1908,6 +1914,246 @@ class SillyTavernImportTest {
             val payload = payloads.buildTurnPayload(manifest, session, "turn-char-filter", "去茶馆喝茶")
             val injectedExcerpts = dialogue.extractWorldBookMatches(payload).map { it.excerpt }
             assertEquals(listOf("卡内古风线"), injectedExcerpts)
+        } finally {
+            stopBackgroundWorkers?.invoke()
+            db.close()
+        }
+    }
+
+    @Test
+    fun `advanced decorators override depth role scan depth position outlet keys and timing with fallback`() = runBlocking {
+        val world = Json.parseToJsonElement(
+            """{"entries":{
+                "0":{"comment":"深度与角色覆盖","key":["渡口"],"content":"@@depth 1\n@@role user\n渡口风急。"},
+                "1":{"comment":"角色定义前覆盖","key":["渡口"],"content":"@@inject_at before_char\n@@additional_keys 北岸,码口\n@@ignore_on_max_context\n北岸码头规矩。","ignoreBudget":true},
+                "2":{"comment":"出口与扫描覆盖","key":["远钟"],"content":"@@outlet 渡钟出口\n@@scan_depth 1\n远钟声响。"},
+                "3":{"comment":"排除任一关键词","key":["渡口"],"content":"@@exclude_keys 封渡\n未封渡可通行。"},
+                "4":{"comment":"全部排除关键词","key":["渡口"],"content":"@@exclude_keys_all 暴雨,停航\n常规摆渡。"},
+                "5":{"comment":"间隔与延迟","key":["渡口"],"content":"@@activate_only_after 2\n@@activate_only_every 2\n偶数夜班。"},
+                "6":{"comment":"参数无效回退","key":["missing"],"content":"@@depth invalid\n@@@activate\n@@role assistant\n回退强制条。"}
+            }}""",
+        ).jsonObject
+
+        val resultsAt2 = SillyTavernImport.evaluateBooks(
+            embedded = null,
+            standalone = world,
+            messages = listOf("远处传来远钟", "北岸今日停航"),
+            availableSlots = 4,
+            messageCount = 2,
+        ).associateBy { it.title }
+        val depthEntry = resultsAt2.getValue("深度与角色覆盖")
+        assertEquals("no_keyword", depthEntry.status)
+
+        val frontHit = resultsAt2.getValue("角色定义前覆盖")
+        assertEquals("injected", frontHit.status)
+        assertEquals(WorldBookInjectionPosition.BeforeCharacter, frontHit.position)
+        assertFalse(frontHit.ignoreBudget)
+
+        assertEquals("no_keyword", resultsAt2.getValue("出口与扫描覆盖").status)
+
+        val fallbackHit = resultsAt2.getValue("参数无效回退")
+        assertEquals("injected", fallbackHit.status)
+        assertTrue(fallbackHit.forcedActivation)
+        assertEquals(WorldBookInjectionRole.Assistant, fallbackHit.injectionRole)
+        assertEquals(WorldBookInjectionPosition.AtDepth, fallbackHit.position)
+        assertEquals(4, fallbackHit.injectionDepth)
+
+        val filteredAt2 = SillyTavernImport.evaluateBooks(
+            embedded = null,
+            standalone = world,
+            messages = listOf("渡口", "暴雨 停航 封渡"),
+            availableSlots = 4,
+            messageCount = 2,
+        ).associateBy { it.title }
+        assertEquals("decorator_suppressed", filteredAt2.getValue("排除任一关键词").status)
+        assertEquals("decorator_suppressed", filteredAt2.getValue("全部排除关键词").status)
+        assertEquals("injected", filteredAt2.getValue("间隔与延迟").status)
+        assertEquals(WorldBookInjectionPosition.AtDepth, filteredAt2.getValue("深度与角色覆盖").position)
+        assertEquals(1, filteredAt2.getValue("深度与角色覆盖").injectionDepth)
+        assertEquals(WorldBookInjectionRole.User, filteredAt2.getValue("深度与角色覆盖").injectionRole)
+
+        val oddTurn = SillyTavernImport.evaluateBooks(
+            embedded = null,
+            standalone = world,
+            messages = listOf("渡口"),
+            messageCount = 3,
+        ).associateBy { it.title }
+        assertEquals("decorator_suppressed", oddTurn.getValue("间隔与延迟").status)
+        assertEquals("injected", oddTurn.getValue("全部排除关键词").status)
+
+        val path = File.createTempFile("zaomeng-adv-dec-", ".db").apply { deleteOnExit() }.absolutePath.toPath()
+        val db = buildZaomengDatabase(getDatabaseBuilder(path))
+        var stopBackgroundWorkers: (suspend () -> Unit)? = null
+        try {
+            val store = RoomDocumentStore(db)
+            val storage = StorageService(path, store, DomainStore(path, db.domainDao(), store))
+            val packages = RunPackageService(storage)
+            val cardJson = """{
+                "spec":"chara_card_v2",
+                "data":{
+                    "name":"林晚",
+                    "description":"角色原述。\n{{outlet::渡钟出口}}",
+                    "first_mes":"请登船。",
+                    "character_book":{
+                        "entries":[
+                            {"keys":["渡口"],"content":"@@depth 1\n@@role user\n深层提示：客船将发。"},
+                            {"keys":["渡口"],"content":"@@inject_at before_char\n前段提示：江风凛冽。"},
+                            {"keys":["渡口"],"content":"@@outlet 渡钟出口\n钟楼传声。"}
+                        ]
+                    }
+                }
+            }"""
+            val runId = packages.importPackage(request("adv-dec.json", cardJson)).getValue("run_id").jsonPrimitive.content
+            val dialogue = DialogueService(storage)
+            val sessions = SessionManagementService(storage, dialogue)
+            val session = sessions.openDialogueSession(runId = runId, mode = "insert", participants = listOf("林晚"))
+            val sessionId = session.getValue("session_id").jsonPrimitive.content
+            stopBackgroundWorkers = { dialogue.deleteSessionData(runId, sessionId) }
+
+            val manifest = requireNotNull(storage.readRunManifest(runId))
+            val payload = DialoguePayloadBuilder(storage).buildTurnPayload(manifest, session, "turn-dec", "我们到渡口了")
+            val prompt = DialoguePromptBuilder(PromptLoader(JvmPromptSource())).buildDialogueLlmMessages(payload)
+            assertContains(prompt.first().content.orEmpty(), "江风凛冽。")
+            assertContains(prompt.first().content.orEmpty(), "钟楼传声。")
+            val depthInjected = prompt[prompt.lastIndex - 1]
+            assertEquals("user", depthInjected.role)
+            assertEquals("深层提示：客船将发。", depthInjected.content)
+        } finally {
+            stopBackgroundWorkers?.invoke()
+            db.close()
+        }
+    }
+
+    @Test
+    fun `global library run persona and chat world book bindings respect scope priority deduplication and chat metadata sync`() = runBlocking {
+        val path = File.createTempFile("zaomeng-wb-bindings-", ".db").apply { deleteOnExit() }.absolutePath.toPath()
+        val db = buildZaomengDatabase(getDatabaseBuilder(path))
+        var stopBackgroundWorkers: (suspend () -> Unit)? = null
+        try {
+            val store = RoomDocumentStore(db)
+            val storage = StorageService(path, store, DomainStore(path, db.domainDao(), store))
+            val packages = RunPackageService(storage)
+            val library = packages.sillyTavern.library
+            val cardJson = """{"spec":"chara_card_v2","data":{"name":"林晚","first_mes":"请坐。","character_book":{
+                "name":"茶馆卷内","entries":[{"keys":["雾"],"content":"角色卡雾夜条目","insertion_order":100}]
+            }}}"""
+            val runId = packages.importPackage(request("card-scope.json", cardJson)).getValue("run_id").jsonPrimitive.content
+
+            fun importLibBook(name: String, content: String, order: Int, globalEnabled: Boolean): GlobalWorldBookSummaryDto {
+                val json = """{"name":"$name","entries":[{"key":["雾"],"content":"$content","order":$order}]}"""
+                return library.importBook(
+                    ImportGlobalWorldBookRequest(
+                        filename = "$name.json",
+                        contentBase64 = Base64.getEncoder().encodeToString(json.encodeToByteArray()),
+                        name = name,
+                        globalEnabled = globalEnabled,
+                    ),
+                )
+            }
+
+            val globalBook = importLibBook("全局雾规", "全局槽位条目", order = 900, globalEnabled = true)
+            val runBook = importLibBook("书卷扩展", "书卷绑定条目", order = 500, globalEnabled = false)
+            val personaBook = importLibBook("玩家背景集", "人设绑定条目", order = 10, globalEnabled = false)
+            val chatBook = importLibBook("单聊密卷", "会话绑定条目", order = 5, globalEnabled = false)
+
+            packages.sillyTavern.updateRunWorldBookBindings(runId, RunWorldBookBindingsDto(listOf(runBook.bookId)))
+            val cards = CardsManagementService(storage)
+            val selfCard = cards.save(
+                "self",
+                "",
+                buildJsonObject {
+                    put("display_name", "夜客")
+                    put("scene_identity", "避雨行人")
+                    put("world_book_id", personaBook.bookId)
+                },
+            )
+            val selfCardId = selfCard.getValue("card_id").jsonPrimitive.content
+
+            val dialogue = DialogueService(storage)
+            val sessions = SessionManagementService(storage, dialogue)
+            val opened = sessions.openDialogueSession(
+                runId = runId,
+                mode = "insert",
+                participants = listOf("林晚"),
+                selfCardId = selfCardId,
+                selfProfile = selfCard.getValue("fields").jsonObject,
+            )
+            val sessionId = opened.getValue("session_id").jsonPrimitive.content
+            stopBackgroundWorkers = { dialogue.deleteSessionData(runId, sessionId) }
+
+            sessions.updateWorldBookBindings(
+                runId,
+                sessionId,
+                SessionWorldBookBindingsDto(
+                    chatWorldBookId = chatBook.bookId,
+                    disabledGlobalBookIds = emptyList(),
+                ),
+            )
+            val updatedSession = storage.getDialogueSession(runId, sessionId)
+            val manifest = requireNotNull(storage.readRunManifest(runId))
+            val payload = DialoguePayloadBuilder(storage).buildTurnPayload(manifest, updatedSession, "turn-scopes", "起了雾")
+            val matches = dialogue.extractWorldBookMatches(payload)
+            assertEquals(
+                listOf("会话绑定条目", "人设绑定条目", "书卷绑定条目", "角色卡雾夜条目"),
+                matches.map { it.excerpt },
+            )
+            assertEquals(
+                listOf("chat_world_book", "persona_world_book", "run_world_book", "character_book"),
+                matches.map { it.source },
+            )
+            assertEquals("单聊密卷", matches.first().bookName)
+
+            val oneEntryBook = library.saveBookJson(
+                Json.parseToJsonElement("""{"name":"单条限定测试","entries":[
+                    {"key":["雾"],"content":"条目一","order":100},
+                    {"key":["雾"],"content":"条目二","order":90},
+                    {"key":["雾"],"content":"条目三","order":80},
+                    {"key":["雾"],"content":"条目四","order":70}
+                ]}""").jsonObject,
+                fallbackName = "单条限定测试",
+                globalEnabled = true,
+            )
+            library.updateBook(globalBook.bookId, UpdateGlobalWorldBookRequest(globalEnabled = false))
+            sessions.updateWorldBookBindings(
+                runId,
+                sessionId,
+                SessionWorldBookBindingsDto(
+                    chatWorldBookId = oneEntryBook.bookId,
+                    personaWorldBookId = oneEntryBook.bookId,
+                    disabledGlobalBookIds = listOf(oneEntryBook.bookId),
+                ),
+            )
+            val dedupSession = storage.getDialogueSession(runId, sessionId)
+            val dedupPayload = DialoguePayloadBuilder(storage).buildTurnPayload(manifest, dedupSession, "turn-dedup", "又起雾了")
+            val dedupMatches = dialogue.extractWorldBookMatches(dedupPayload)
+            assertEquals(4, dedupMatches.size)
+            assertTrue(dedupMatches.all { it.source == "chat_world_book" })
+
+            sessions.updateWorldBookBindings(
+                runId,
+                sessionId,
+                SessionWorldBookBindingsDto(chatWorldBookId = chatBook.bookId),
+            )
+            val transfer = SillyTavernChatTransfer(storage)
+            val jsonl = transfer.exportLines(runId, sessionId).joinToString("\n") { it.toString() }
+            assertContains(jsonl, "\"world_info\":\"单聊密卷\"")
+
+            val reimported = transfer.importChat(
+                runId,
+                ImportSillyTavernChatRequest(
+                    filename = "exported.jsonl",
+                    contentBase64 = Base64.getEncoder().encodeToString(jsonl.encodeToByteArray()),
+                ),
+            )
+            val reimportedId = reimported.getValue("session_id").jsonPrimitive.content
+            try {
+                assertEquals(
+                    chatBook.bookId,
+                    storage.getDialogueSession(runId, reimportedId).sessionWorldBookBindings().chatWorldBookId,
+                )
+            } finally {
+                dialogue.deleteSessionData(runId, reimportedId)
+            }
         } finally {
             stopBackgroundWorkers?.invoke()
             db.close()

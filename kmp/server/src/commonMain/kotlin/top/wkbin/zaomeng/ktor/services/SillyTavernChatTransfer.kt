@@ -9,6 +9,7 @@ import top.wkbin.zaomeng.data.api.ImportSillyTavernChatRequest
 import top.wkbin.zaomeng.data.api.ImportedSwipeDto
 import top.wkbin.zaomeng.data.api.ImportedSwipePageDto
 import top.wkbin.zaomeng.data.api.SessionManifest
+import top.wkbin.zaomeng.data.api.SessionWorldBookBindingsDto
 import top.wkbin.zaomeng.data.api.WorldBookInjectionRole
 import top.wkbin.zaomeng.platform.base64Decode
 import top.wkbin.zaomeng.platform.nowIsoString
@@ -16,6 +17,8 @@ import top.wkbin.zaomeng.platform.randomUuid
 import kotlin.time.Instant
 
 internal class SillyTavernChatTransfer(private val storage: StorageService) {
+    private val worldBookLibrary = WorldBookLibraryService(storage)
+
     fun importChat(runId: String, request: ImportSillyTavernChatRequest): JsonObject {
         val run = storage.readRunManifest(runId) ?: throw NoSuchElementException("目标书卷不存在。")
         val knownCharacters = (run["artifact_index"] as? JsonObject)?.get("characters").let { it as? JsonArray }
@@ -36,7 +39,10 @@ internal class SillyTavernChatTransfer(private val storage: StorageService) {
             throw IllegalArgumentException("聊天文件须使用 UTF-8。")
         }
         val parsed = parseChat(text)
-        val authorNote = importAuthorNote(parsed.header?.get("chat_metadata") as? JsonObject)
+        val chatMetadata = parsed.header?.get("chat_metadata") as? JsonObject
+        val authorNote = importAuthorNote(chatMetadata)
+        val importedChatBookId = chatMetadata?.text("world_info")?.trim()?.takeIf(String::isNotEmpty)
+            ?.let { worldBookLibrary.findBookIdByName(it) }
         val speakerNames = parsed.messages.filter { it.role == "character" }.map { it.speaker }.distinct()
         require(speakerNames.isNotEmpty()) { "聊天文件没有可映射的角色发言。" }
         val speakerMap = speakerNames.associateWith { speaker ->
@@ -99,6 +105,12 @@ internal class SillyTavernChatTransfer(private val storage: StorageService) {
                 manifest.forEach { (key, value) -> put(key, value) }
                 compacted.writeFields(this)
                 if (authorNote != null) put("author_note", json.encodeToJsonElement(authorNote))
+                if (importedChatBookId != null) {
+                    put(
+                        "world_book_bindings",
+                        json.encodeToJsonElement(SessionWorldBookBindingsDto(chatWorldBookId = importedChatBookId)),
+                    )
+                }
                 put("last_entry_preview", parsed.messages.last().content.take(200))
             }
             storage.writeTextAtomically(storage.getDialogueSessionManifestFile(runId, sessionId), ready.toString())
@@ -118,11 +130,17 @@ internal class SillyTavernChatTransfer(private val storage: StorageService) {
                 .firstOrNull { it.text("role") == "user" }?.text("speaker").orEmpty().ifBlank { "你" }
         }
         val participants = (session["participants"] as? JsonArray).orEmpty()
+        val chatWorldBookName = session.sessionWorldBookBindings().chatWorldBookId
+            ?.let { worldBookLibrary.getBook(it)?.first?.name }
+        val exportedMetadata = buildJsonObject {
+            exportAuthorNote(session.sessionAuthorNote()).forEach { (key, value) -> put(key, value) }
+            if (!chatWorldBookName.isNullOrBlank()) put("world_info", chatWorldBookName)
+        }
         val header = buildJsonObject {
             put("user_name", user)
             put("character_name", (participants.singleOrNull() as? JsonPrimitive)?.contentOrNull ?: "Group")
             put("create_date", session.text("created_at"))
-            put("chat_metadata", exportAuthorNote(session.sessionAuthorNote()))
+            put("chat_metadata", exportedMetadata)
         }
         return sequenceOf(header) + transcript.asSequence().filterIsInstance<JsonObject>().map { item ->
             val extras = metadata[item.text(MESSAGE_INDEX)] as? JsonObject

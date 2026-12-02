@@ -150,6 +150,13 @@ data class AuthorNoteDto(
 }
 
 @Serializable
+data class SessionWorldBookBindingsDto(
+    @SerialName("chat_world_book_id") val chatWorldBookId: String? = null,
+    @SerialName("persona_world_book_id") val personaWorldBookId: String? = null,
+    @SerialName("disabled_global_book_ids") val disabledGlobalBookIds: List<String> = emptyList(),
+)
+
+@Serializable
 data class DialogueSessionDto(
     @SerialName("session_id") val sessionId: String = "",
     @SerialName("run_id") val runId: String = "",
@@ -206,6 +213,7 @@ data class DialogueSessionDto(
     @SerialName("story_recap") val storyRecap: StoryRecapDto? = null,
     @SerialName("author_note") val authorNote: AuthorNoteDto = AuthorNoteDto(),
     @SerialName("group_settings") val groupSettings: GroupChatSettingsDto = GroupChatSettingsDto(),
+    @SerialName("world_book_bindings") val worldBookBindings: SessionWorldBookBindingsDto = SessionWorldBookBindingsDto(),
 )
 
 @Serializable

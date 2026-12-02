@@ -52,6 +52,8 @@ import top.wkbin.zaomeng.data.api.WorldBookEntryPlacement
 import top.wkbin.zaomeng.data.api.isValidSillyTavernOutletName
 import top.wkbin.zaomeng.data.api.sillyTavernExampleBlocks
 import top.wkbin.zaomeng.data.api.WorldBookTestDto
+import top.wkbin.zaomeng.data.api.GlobalWorldBookSummaryDto
+import top.wkbin.zaomeng.data.api.RunWorldBookBindingsDto
 import top.wkbin.zaomeng.platform.SillyTavernPng
 import top.wkbin.zaomeng.platform.nowIsoString
 import top.wkbin.zaomeng.platform.randomUuid
@@ -59,10 +61,20 @@ import kotlin.random.Random
 
 /** Interchange behavior based on SillyTavern's character-card-parser.js and World Info format. */
 internal class SillyTavernImport(private val storage: StorageService) {
+    internal val library = WorldBookLibraryService(storage)
+
     internal data class Card(val original: JsonObject, val data: JsonObject)
     internal data class WorldBookCharacterFilterContext(
         val names: Set<String> = emptySet(),
         val tags: Set<String> = emptySet(),
+    )
+    internal data class WorldBookSourceInput(
+        val source: String,
+        val book: JsonObject,
+        val embedded: Boolean = false,
+        val bookId: String = "",
+        val bookName: String = "",
+        val scopePriority: Int = 2,
     )
     fun importCard(bytes: ByteArray, png: Boolean): JsonObject {
         val card = validatedCard(bytes, png)
@@ -126,47 +138,76 @@ internal class SillyTavernImport(private val storage: StorageService) {
         }
     }
 
-    fun listWorldBooks(runId: String): ManagedWorldBooksDto = ManagedWorldBooksDto(readAttachedBooks(runId).map { current ->
-        ManagedWorldBookDto(
-            source = current.source,
-            name = current.book.string("name").take(120),
-            revision = current.revision,
-            recursionEnabled = current.book.isRecursionEnabled(),
-            entries = loreEntries(current.book).mapIndexed { index, entry ->
-                val embedded = current.source == CHARACTER_SOURCE
-                val extensions = entry["extensions"] as? JsonObject
-                val position = entry.lorePlacementField("position", embedded).supportedPosition()
-                val triggers = entry.generationTriggers()
-                val knownTriggers = WorldBookGenerationType.entries.filter { it.sillyTavernId in triggers }
-                ManagedWorldBookEntryDto(
-                    index = index,
-                    title = entryTitle(entry, index),
-                    content = entry.string("content"),
-                    enabled = entry.flag("disable") != true && entry.flag("enabled") != false,
-                    constant = entry.flag("constant") == true,
-                    keywords = entry.keys("key", "keys"),
-                    secondaryKeywords = entry.keys("keysecondary", "secondary_keys"),
-                    comment = entry.string("comment").take(120),
-                    position = position,
-                    insertionOrder = entry.number("order") ?: entry.number("insertion_order") ?: 0,
-                    triggerProbability = configuredProbability(entry, extensions),
-                    useProbability = (entry.flag("useProbability") ?: extensions?.flag("useProbability")) != false,
-                    injectionDepth = entry.injectionDepth(embedded, position),
-                    injectionRole = entry.injectionRole(embedded, position),
-                    outletName = entry.outletName(embedded, position),
-                    activationDelay = entry.activationDelay(),
-                    sticky = entry.timingValue("sticky"),
-                    cooldown = entry.timingValue("cooldown"),
-                    group = entry.groupSettings(),
-                    triggers = knownTriggers,
-                    hasUnknownTriggers = triggers.distinct().size > knownTriggers.size,
-                    matching = entry.keywordMatching(),
-                    ignoreBudget = entry.ignoresBudget(),
-                    characterFilter = entry.characterFilter(extensions),
-                )
-            },
-        )
-    })
+    fun listWorldBooks(runId: String): ManagedWorldBooksDto {
+        val books = readAttachedBooks(runId).map { current ->
+            ManagedWorldBookDto(
+                source = current.source,
+                name = current.book.string("name").take(120),
+                revision = current.revision,
+                recursionEnabled = current.book.isRecursionEnabled(),
+                entries = loreEntries(current.book).mapIndexed { index, entry ->
+                    val embedded = current.source == CHARACTER_SOURCE
+                    val extensions = entry["extensions"] as? JsonObject
+                    val position = entry.lorePlacementField("position", embedded).supportedPosition()
+                    val triggers = entry.generationTriggers()
+                    val knownTriggers = WorldBookGenerationType.entries.filter { it.sillyTavernId in triggers }
+                    ManagedWorldBookEntryDto(
+                        index = index,
+                        title = entryTitle(entry, index),
+                        content = entry.string("content"),
+                        enabled = entry.flag("disable") != true && entry.flag("enabled") != false,
+                        constant = entry.flag("constant") == true,
+                        keywords = entry.keys("key", "keys"),
+                        secondaryKeywords = entry.keys("keysecondary", "secondary_keys"),
+                        comment = entry.string("comment").take(120),
+                        position = position,
+                        insertionOrder = entry.number("order") ?: entry.number("insertion_order") ?: 0,
+                        triggerProbability = configuredProbability(entry, extensions),
+                        useProbability = (entry.flag("useProbability") ?: extensions?.flag("useProbability")) != false,
+                        injectionDepth = entry.injectionDepth(embedded, position),
+                        injectionRole = entry.injectionRole(embedded, position),
+                        outletName = entry.outletName(embedded, position),
+                        activationDelay = entry.activationDelay(),
+                        sticky = entry.timingValue("sticky"),
+                        cooldown = entry.timingValue("cooldown"),
+                        group = entry.groupSettings(),
+                        triggers = knownTriggers,
+                        hasUnknownTriggers = triggers.distinct().size > knownTriggers.size,
+                        matching = entry.keywordMatching(),
+                        ignoreBudget = entry.ignoresBudget(),
+                        characterFilter = entry.characterFilter(extensions),
+                    )
+                },
+            )
+        }
+        val boundIds = storage.readRunManifest(runId).runBoundWorldBookIds().filter(library::exists)
+        return ManagedWorldBooksDto(books = books, boundBookIds = boundIds)
+    }
+
+    fun updateRunWorldBookBindings(runId: String, bindings: RunWorldBookBindingsDto): ManagedWorldBooksDto {
+        if (storage.readRunManifest(runId) == null) throw NoSuchElementException("书卷不存在。")
+        val normalized = bindings.boundBookIds.map(String::trim).filter(String::isNotEmpty).distinct()
+        require(normalized.size <= 16) { "每份书卷最多绑定 16 本全局世界书。" }
+        for (bookId in normalized) {
+            PathSafety.validateStorageId(bookId, "book_id")
+            require(library.exists(bookId)) { "世界书不存在：$bookId" }
+        }
+        storage.updateRunManifest(runId) { manifest ->
+            val updated = JsonObject(manifest + ("bound_world_book_ids" to JsonArray(normalized.map(::JsonPrimitive))))
+            markLoreChanged(updated)
+        }
+        return listWorldBooks(runId)
+    }
+
+    fun saveAttachedBookToLibrary(runId: String, source: String): GlobalWorldBookSummaryDto {
+        if (storage.readRunManifest(runId) == null) throw NoSuchElementException("书卷不存在。")
+        val attached = readAttachedBook(runId, source) ?: throw NoSuchElementException("世界书不存在。")
+        val exported = SillyTavernExport.worldBook(attached.book, embedded = source == CHARACTER_SOURCE)
+        val fallback = attached.book.string("name").ifBlank {
+            if (source == CHARACTER_SOURCE) "卡内世界书" else "独立世界书"
+        }
+        return library.saveBookJson(exported, fallbackName = fallback)
+    }
 
     fun exportWorldBook(runId: String, source: String): JsonObject {
         if (storage.readRunManifest(runId) == null) throw NoSuchElementException("书卷不存在。")
@@ -182,6 +223,9 @@ internal class SillyTavernImport(private val storage: StorageService) {
         history: List<String> = emptyList(),
         context: WorldBookTestContext = WorldBookTestContext(),
         activeCharacters: List<String>? = null,
+        includeGlobal: Boolean = true,
+        chatWorldBookId: String? = null,
+        personaWorldBookId: String? = null,
     ): WorldBookTestDto {
         require(text.isNotBlank() && text.length <= 2000) { "请输入 1 至 2000 字符的测试台词。" }
         require(messageCount > 0) { "测试消息数须为正整数。" }
@@ -196,17 +240,46 @@ internal class SillyTavernImport(private val storage: StorageService) {
                 "模拟在场角色最多 64 个，每个不超过 120 字符。"
             }
         }
+        chatWorldBookId?.trim()?.takeIf(String::isNotEmpty)?.let { id ->
+            PathSafety.validateStorageId(id, "chat_world_book_id")
+            require(library.exists(id)) { "指定的会话世界书不存在。" }
+        }
+        personaWorldBookId?.trim()?.takeIf(String::isNotEmpty)?.let { id ->
+            PathSafety.validateStorageId(id, "persona_world_book_id")
+            require(library.exists(id)) { "指定的人设世界书不存在。" }
+        }
         val books = readAttachedBooks(runId)
         val embedded = books.firstOrNull { it.source == CHARACTER_SOURCE }?.book
         val standalone = books.firstOrNull { it.source == STANDALONE_SOURCE }?.book
         val card = books.firstNotNullOfOrNull { it.card } ?: readScanCard(runId)
+        val runManifest = storage.readRunManifest(runId)
+        val boundSources = library.resolveActiveBooks(
+            runManifest = runManifest,
+            session = null,
+            includeGlobal = includeGlobal,
+            chatBookIdOverride = chatWorldBookId,
+            personaBookIdOverride = personaWorldBookId,
+        )
+        val sources = buildList {
+            addAll(boundSources.filter { it.scopePriority < 2 })
+            embedded?.let {
+                add(WorldBookSourceInput(CHARACTER_SOURCE, it, embedded = true, bookName = it.string("name").take(120), scopePriority = 2))
+            }
+            standalone?.let {
+                add(WorldBookSourceInput(STANDALONE_SOURCE, it, embedded = false, bookName = it.string("name").take(120), scopePriority = 2))
+            }
+            addAll(boundSources.filter { it.scopePriority >= 2 })
+        }
         val messages = history + text
-        val extraScanContext = if (usesScanSources(embedded, standalone)) {
+        val extraScanContext = if (usesScanSources(sources.map { it.book })) {
             scanContext(card, personaDescription = context.personaDescription, scenario = context.scenario)
         } else emptyMap()
         val characterContext = characterFilterContext(runId, card, activeCharacters)
-        val entries = evaluateBooks(
-            embedded, standalone, messages, messageCount = maxOf(messageCount, messages.size), generationType = generationType,
+        val entries = evaluateBookSources(
+            sources = sources,
+            messages = messages,
+            messageCount = maxOf(messageCount, messages.size),
+            generationType = generationType,
             scanContext = extraScanContext,
             characterContext = characterContext,
         )
@@ -869,9 +942,13 @@ internal class SillyTavernImport(private val storage: StorageService) {
         private const val MAX_RECURSION_DEPTH = 4
         private val recursionCandidateStatuses = setOf("no_keyword", "secondary", "recursion_only", "group_suppressed")
         private const val DEFAULT_SCAN_DEPTH = 6
-        private const val CHARACTER_SOURCE = "character_book"
-        private const val STANDALONE_SOURCE = "world_book"
-        private const val MAX_JSON_BYTES = SillyTavernPng.MAX_JSON_BYTES
+        internal const val CHARACTER_SOURCE = "character_book"
+        internal const val STANDALONE_SOURCE = "world_book"
+        internal const val CHAT_SOURCE = "chat_world_book"
+        internal const val PERSONA_SOURCE = "persona_world_book"
+        internal const val RUN_BOUND_SOURCE = "run_world_book"
+        internal const val GLOBAL_SOURCE = "global_world_book"
+        internal const val MAX_JSON_BYTES = SillyTavernPng.MAX_JSON_BYTES
         private const val MAX_STORED_JSON_BYTES = MAX_JSON_BYTES + 128 * 1024
         private const val MAX_ENTRIES = 2000
         private val reservedName = Regex("CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]", RegexOption.IGNORE_CASE)
@@ -926,7 +1003,7 @@ internal class SillyTavernImport(private val storage: StorageService) {
             return Card(root, data)
         }
 
-        private fun parseObject(bytes: ByteArray, stored: Boolean = false): JsonObject {
+        internal fun parseObject(bytes: ByteArray, stored: Boolean = false): JsonObject {
             // Imported entries can gain enable/disable fields over their original upload size.
             val limit = if (stored) MAX_STORED_JSON_BYTES else MAX_JSON_BYTES
             require(bytes.size in 1..limit) { "SillyTavern JSON 数据过大或为空。" }
@@ -1076,7 +1153,10 @@ internal class SillyTavernImport(private val storage: StorageService) {
             ((note?.get("depth") as? JsonPrimitive)?.intOrNull ?: 4).coerceIn(0, CARD_CHARACTER_NOTE_MAX_DEPTH)
 
         internal fun usesScanSources(vararg books: JsonObject?): Boolean =
-            books.filterNotNull().any { book ->
+            usesScanSources(books.filterNotNull())
+
+        internal fun usesScanSources(books: Collection<JsonObject>): Boolean =
+            books.any { book ->
                 loreEntries(book).any { entry ->
                     val extensions = entry["extensions"] as? JsonObject
                     WorldBookScanSource.entries.any { entry.scansSource(extensions, it) }
@@ -1130,21 +1210,103 @@ internal class SillyTavernImport(private val storage: StorageService) {
             scanContext: Map<WorldBookScanSource, String> = emptyMap(),
             characterContext: WorldBookCharacterFilterContext? = null,
         ): List<WorldBookMatchDto> {
+            val candidates = entries.mapIndexed { index, entry ->
+                val embedded = index < embeddedCount
+                val book = if (embedded) embeddedBook else standaloneBook
+                val source = if (embedded) CHARACTER_SOURCE else STANDALONE_SOURCE
+                val sourceIndex = if (embedded) index else index - embeddedCount
+                LoreCandidate(
+                    index = index,
+                    entry = entry,
+                    book = book,
+                    source = source,
+                    sourceIndex = sourceIndex,
+                    timing = timing,
+                    embedded = embedded,
+                    bookName = book?.string("name")?.take(120).orEmpty(),
+                    scopePriority = 2,
+                )
+            }
+            return evaluateCandidates(
+                candidates = candidates,
+                messages = messages,
+                availableSlots = availableSlots,
+                collectDiagnostics = collectDiagnostics,
+                probabilitySeed = probabilitySeed,
+                messageCount = messageCount,
+                timing = timing,
+                generationType = generationType,
+                scanContext = scanContext,
+                characterContext = characterContext,
+            )
+        }
+
+        internal fun evaluateBookSources(
+            sources: List<WorldBookSourceInput>,
+            messages: List<String>,
+            availableSlots: Int = 4,
+            collectDiagnostics: Boolean = true,
+            probabilitySeed: String? = null,
+            messageCount: Int = messages.size,
+            timing: WorldBookTiming? = null,
+            generationType: WorldBookGenerationType = WorldBookGenerationType.Normal,
+            scanContext: Map<WorldBookScanSource, String> = emptyMap(),
+            characterContext: WorldBookCharacterFilterContext? = null,
+        ): List<WorldBookMatchDto> {
+            var globalIndex = 0
+            val candidates = sources.flatMap { input ->
+                val resolvedName = input.bookName.ifBlank { input.book.string("name").take(120) }
+                loreEntries(input.book).mapIndexed { sourceIndex, entry ->
+                    LoreCandidate(
+                        index = globalIndex++,
+                        entry = entry,
+                        book = input.book,
+                        source = input.source,
+                        sourceIndex = sourceIndex,
+                        timing = timing,
+                        embedded = input.embedded,
+                        bookId = input.bookId,
+                        bookName = resolvedName,
+                        scopePriority = input.scopePriority,
+                    )
+                }
+            }
+            return evaluateCandidates(
+                candidates = candidates,
+                messages = messages,
+                availableSlots = availableSlots,
+                collectDiagnostics = collectDiagnostics,
+                probabilitySeed = probabilitySeed,
+                messageCount = messageCount,
+                timing = timing,
+                generationType = generationType,
+                scanContext = scanContext,
+                characterContext = characterContext,
+            )
+        }
+
+        private fun evaluateCandidates(
+            candidates: List<LoreCandidate>,
+            messages: List<String>,
+            availableSlots: Int = 4,
+            collectDiagnostics: Boolean = true,
+            probabilitySeed: String? = null,
+            messageCount: Int = messages.size,
+            timing: WorldBookTiming? = null,
+            generationType: WorldBookGenerationType = WorldBookGenerationType.Normal,
+            scanContext: Map<WorldBookScanSource, String> = emptyMap(),
+            characterContext: WorldBookCharacterFilterContext? = null,
+        ): List<WorldBookMatchDto> {
             val slots = availableSlots.coerceIn(0, 4)
             val scan = messages.takeLast(MAX_SCAN_DEPTH).map { it.takeLast(2000) }
-            val ordered = entries.mapIndexed { index, entry ->
-                val embedded = index < embeddedCount
-                LoreCandidate(
-                    index, entry,
-                    if (embedded) embeddedBook else standaloneBook,
-                    if (embedded) CHARACTER_SOURCE else STANDALONE_SOURCE,
-                    if (embedded) index else index - embeddedCount,
-                    timing,
-                )
-            }.sortedWith(compareByDescending<LoreCandidate> { it.stickyActive }.thenByDescending { it.insertionOrder })
+            val ordered = candidates.sortedWith(
+                compareByDescending<LoreCandidate> { it.stickyActive }
+                    .thenBy { it.scopePriority }
+                    .thenByDescending { it.insertionOrder },
+            )
             val hasExemptEntries = ordered.any { it.ignoreBudget && !it.disabled }
             if (!collectDiagnostics && slots == 0 && !hasExemptEntries) return emptyList()
-            val results = arrayOfNulls<WorldBookMatchDto>(entries.size)
+            val results = arrayOfNulls<WorldBookMatchDto>(candidates.size)
             val selected = mutableListOf<WorldBookMatchDto>()
             val injected = mutableSetOf<Pair<String?, String>>()
             val recursiveText = mutableListOf<String>()
@@ -1269,13 +1431,85 @@ internal class SillyTavernImport(private val storage: StorageService) {
 
         private data class LoreHit(val candidate: LoreCandidate, val match: WorldBookMatchDto, val score: Int)
 
-        private data class LoreContent(val text: String, val forceActivation: Boolean, val suppressActivation: Boolean)
+        private data class LoreContent(
+            val text: String,
+            val forceActivation: Boolean = false,
+            val suppressActivation: Boolean = false,
+            val position: WorldBookInjectionPosition? = null,
+            val depth: Int? = null,
+            val role: WorldBookInjectionRole? = null,
+            val outletName: String? = null,
+            val scanDepth: Int? = null,
+            val additionalKeys: List<String> = emptyList(),
+            val excludeKeys: List<String> = emptyList(),
+            val excludeKeysAll: List<String> = emptyList(),
+            val activateOnlyAfter: Int? = null,
+            val activateOnlyEvery: Int? = null,
+            val ignoreOnMaxContext: Boolean = false,
+        )
+
+        private fun parseDecoratorRole(raw: String): WorldBookInjectionRole? = when (raw.lowercase()) {
+            "0", "system" -> WorldBookInjectionRole.System
+            "1", "user" -> WorldBookInjectionRole.User
+            "2", "assistant" -> WorldBookInjectionRole.Assistant
+            else -> null
+        }
+
+        private fun parseDecoratorPosition(raw: String): Pair<WorldBookInjectionPosition, String?>? {
+            val trimmed = raw.trim()
+            val normalized = trimmed.lowercase()
+            return when {
+                normalized in setOf("0", "before_char", "before_character", "before_desc") ->
+                    WorldBookInjectionPosition.BeforeCharacter to null
+                normalized in setOf("1", "after_char", "after_character", "after_desc") ->
+                    WorldBookInjectionPosition.AfterCharacter to null
+                normalized in setOf("2", "before_an", "before_author_note") ->
+                    WorldBookInjectionPosition.BeforeAuthorNote to null
+                normalized in setOf("3", "after_an", "after_author_note") ->
+                    WorldBookInjectionPosition.AfterAuthorNote to null
+                normalized in setOf("5", "before_em", "before_examples") ->
+                    WorldBookInjectionPosition.BeforeExamples to null
+                normalized in setOf("6", "after_em", "after_examples") ->
+                    WorldBookInjectionPosition.AfterExamples to null
+                normalized in setOf("4", "in_chat", "at_depth") ->
+                    WorldBookInjectionPosition.AtDepth to null
+                normalized.startsWith("outlet:") -> {
+                    val name = trimmed.substringAfter(':').trim()
+                    name.takeIf { it.isValidSillyTavernOutletName() }?.let {
+                        WorldBookInjectionPosition.Outlet to it
+                    }
+                }
+                normalized.startsWith("outlet ") -> {
+                    val name = trimmed.substringAfter(' ').trim()
+                    name.takeIf { it.isValidSillyTavernOutletName() }?.let {
+                        WorldBookInjectionPosition.Outlet to it
+                    }
+                }
+                else -> null
+            }
+        }
+
+        private fun parseDecoratorKeyList(raw: String): List<String>? = raw.split(',')
+            .map(String::trim)
+            .filter { it.length in 1..120 }
+            .distinct()
+            .take(32)
+            .takeIf { it.isNotEmpty() }
 
         private fun parseLoreContent(raw: String): LoreContent {
-            val activate = "@@activate"
-            val suppress = "@@dont_activate"
             var forceActivation = false
             var suppressActivation = false
+            var position: WorldBookInjectionPosition? = null
+            var depth: Int? = null
+            var role: WorldBookInjectionRole? = null
+            var outletName: String? = null
+            var scanDepth: Int? = null
+            val additionalKeys = mutableListOf<String>()
+            val excludeKeys = mutableListOf<String>()
+            val excludeKeysAll = mutableListOf<String>()
+            var activateOnlyAfter: Int? = null
+            var activateOnlyEvery: Int? = null
+            var ignoreOnMaxContext = false
             var needsFallback = false
             var offset = 0
             while (raw.startsWith("@@", offset)) {
@@ -1284,12 +1518,110 @@ internal class SillyTavernImport(private val storage: StorageService) {
                 offset = if (lineEnd < raw.length) lineEnd + 1 else lineEnd
                 val fallback = line.startsWith("@@@")
                 if (fallback && !needsFallback) continue
-                val directive = if (fallback) line.drop(1) else line
-                needsFallback = !directive.startsWith(activate) && !directive.startsWith(suppress)
-                forceActivation = forceActivation || directive == activate
-                suppressActivation = suppressActivation || directive == suppress
+                val directive = (if (fallback) line.drop(1) else line).trim()
+                val space = directive.indexOfFirst(Char::isWhitespace)
+                val name = (if (space < 0) directive else directive.substring(0, space)).lowercase()
+                val arg = if (space < 0) "" else directive.substring(space + 1).trim()
+                val recognized = when (name) {
+                    "@@activate" -> arg.isEmpty().also { if (it) forceActivation = true }
+                    "@@dont_activate" -> arg.isEmpty().also { if (it) suppressActivation = true }
+                    "@@depth" -> {
+                        val parsed = arg.toIntOrNull()?.takeIf { it in 0..10_000 }
+                        if (parsed != null) {
+                            position = WorldBookInjectionPosition.AtDepth
+                            depth = parsed
+                            outletName = null
+                            true
+                        } else false
+                    }
+                    "@@role" -> {
+                        val parsed = parseDecoratorRole(arg)
+                        if (parsed != null) {
+                            role = parsed
+                            true
+                        } else false
+                    }
+                    "@@scan_depth" -> {
+                        val parsed = arg.toIntOrNull()?.takeIf { it >= 0 }
+                        if (parsed != null) {
+                            scanDepth = parsed
+                            true
+                        } else false
+                    }
+                    "@@position", "@@inject_at" -> {
+                        val parsed = parseDecoratorPosition(arg)
+                        if (parsed != null) {
+                            position = parsed.first
+                            outletName = parsed.second
+                            if (parsed.first != WorldBookInjectionPosition.AtDepth) depth = null
+                            true
+                        } else false
+                    }
+                    "@@outlet" -> {
+                        val validOutlet = arg.takeIf { it.isValidSillyTavernOutletName() }
+                        if (validOutlet != null) {
+                            position = WorldBookInjectionPosition.Outlet
+                            outletName = validOutlet
+                            depth = null
+                            true
+                        } else false
+                    }
+                    "@@additional_keys" -> {
+                        val keys = parseDecoratorKeyList(arg)
+                        if (keys != null) {
+                            additionalKeys += keys
+                            true
+                        } else false
+                    }
+                    "@@exclude_keys" -> {
+                        val keys = parseDecoratorKeyList(arg)
+                        if (keys != null) {
+                            excludeKeys += keys
+                            true
+                        } else false
+                    }
+                    "@@exclude_keys_all" -> {
+                        val keys = parseDecoratorKeyList(arg)
+                        if (keys != null) {
+                            excludeKeysAll += keys
+                            true
+                        } else false
+                    }
+                    "@@activate_only_after" -> {
+                        val parsed = arg.toIntOrNull()?.takeIf { it >= 0 }
+                        if (parsed != null) {
+                            activateOnlyAfter = maxOf(activateOnlyAfter ?: 0, parsed)
+                            true
+                        } else false
+                    }
+                    "@@activate_only_every" -> {
+                        val parsed = arg.toIntOrNull()?.takeIf { it > 0 }
+                        if (parsed != null) {
+                            activateOnlyEvery = parsed
+                            true
+                        } else false
+                    }
+                    "@@ignore_on_max_context" -> arg.isEmpty().also { if (it) ignoreOnMaxContext = true }
+                    else -> false
+                }
+                needsFallback = !recognized
             }
-            return LoreContent(raw.substring(offset).trim(), forceActivation, suppressActivation)
+            return LoreContent(
+                text = raw.substring(offset).trim(),
+                forceActivation = forceActivation,
+                suppressActivation = suppressActivation,
+                position = position,
+                depth = depth,
+                role = role,
+                outletName = outletName,
+                scanDepth = scanDepth,
+                additionalKeys = additionalKeys.distinct(),
+                excludeKeys = excludeKeys.distinct(),
+                excludeKeysAll = excludeKeysAll.distinct(),
+                activateOnlyAfter = activateOnlyAfter,
+                activateOnlyEvery = activateOnlyEvery,
+                ignoreOnMaxContext = ignoreOnMaxContext,
+            )
         }
 
         private class LoreCandidate(
@@ -1299,6 +1631,10 @@ internal class SillyTavernImport(private val storage: StorageService) {
             private val source: String,
             private val sourceIndex: Int,
             timing: WorldBookTiming?,
+            private val embedded: Boolean = source == CHARACTER_SOURCE,
+            private val bookId: String = "",
+            private val bookName: String = "",
+            val scopePriority: Int = 2,
         ) {
             private val extensions = entry["extensions"] as? JsonObject
             private val matching = entry.keywordMatching()
@@ -1306,12 +1642,13 @@ internal class SillyTavernImport(private val storage: StorageService) {
             private val characterFilter = entry.characterFilter(extensions)
             val group = entry.groupSettings()
             val groups = groupNames(group?.names.orEmpty())
+            private val timingNamespace = if (bookId.isNotBlank()) "$source:$bookId" else source
             val timedEntry = timing?.let {
                 val sticky = entry.timingValue("sticky")
                 val cooldown = entry.timingValue("cooldown")
                 if (sticky == 0 && cooldown == 0) null else {
                     val identity = entry.number("id") ?: entry.number("uid") ?: sourceIndex
-                    val key = "$source\u0000$identity\u0000$entry".encodeToByteArray().toByteString().sha256().hex()
+                    val key = "$timingNamespace\u0000$identity\u0000$entry".encodeToByteArray().toByteString().sha256().hex()
                     WorldBookTiming.Entry(key, sticky, cooldown)
                 }
             }
@@ -1319,10 +1656,10 @@ internal class SillyTavernImport(private val storage: StorageService) {
             val stickyActive = phase == WorldBookTiming.Phase.Sticky
             val insertionOrder = entry.number("order") ?: entry.number("insertion_order") ?: 0
             val disabled = entry.flag("disable") == true || entry.flag("enabled") == false
-            val ignoreBudget = entry.ignoresBudget()
             private val loreContent = parseLoreContent(
                 (entry["content"] as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty(),
             )
+            val ignoreBudget = if (loreContent.ignoreOnMaxContext) false else entry.ignoresBudget()
             val content = loreContent.text
             val delayLevel = when (val delay = (entry["delayUntilRecursion"] ?: extensions?.get("delay_until_recursion")) as? JsonPrimitive) {
                 JsonPrimitive(true) -> 1
@@ -1333,10 +1670,10 @@ internal class SillyTavernImport(private val storage: StorageService) {
                 (entry.flag("excludeRecursion") ?: extensions?.flag("exclude_recursion")) != true
             val canPropagate = recursionEnabled &&
                 (entry.flag("preventRecursion") ?: extensions?.flag("prevent_recursion")) != true
-            private val primaryKeys = entry.keys("key", "keys")
+            private val primaryKeys = (entry.keys("key", "keys") + loreContent.additionalKeys).distinct().take(64)
             private val secondaryKeys = entry.keys("keysecondary", "secondary_keys")
             private val compiledRegexes: Map<String, CompiledWorldRegex?> =
-                (primaryKeys + secondaryKeys).asSequence()
+                (primaryKeys + secondaryKeys + loreContent.excludeKeys + loreContent.excludeKeysAll).asSequence()
                     .filter { it.startsWith('/') }
                     .distinct()
                     .associateWith(::compileRegexKey)
@@ -1349,7 +1686,7 @@ internal class SillyTavernImport(private val storage: StorageService) {
             ): LoreHit {
                 val sensitive = matching.caseSensitive ?: false
                 val wholeWords = matching.wholeWords ?: book?.flag("match_whole_words") ?: false
-                val scanDepth = matching.scanDepth ?: book?.number("scan_depth") ?: DEFAULT_SCAN_DEPTH
+                val scanDepth = loreContent.scanDepth ?: matching.scanDepth ?: book?.number("scan_depth") ?: DEFAULT_SCAN_DEPTH
                 val start = (scan.size - scanDepth.coerceIn(0, MAX_SCAN_DEPTH)).coerceAtLeast(0)
                 val extraTexts = if (scanDepth > 0) matching.sources.mapNotNull(scanContext::get) else emptyList()
                 fun matches(key: String): Boolean {
@@ -1365,14 +1702,22 @@ internal class SillyTavernImport(private val storage: StorageService) {
                         (depth > 0 && recursiveText.any { matchesLiteral(it, key, sensitive, useBoundaries) })
                 }
                 val constant = entry.flag("constant") == true
-                val delayed = messageCount < entry.activationDelay()
+                val effectiveDelay = maxOf(entry.activationDelay(), loreContent.activateOnlyAfter ?: 0)
+                val delayed = messageCount < effectiveDelay
+                val everyMismatch = loreContent.activateOnlyEvery?.let { interval ->
+                    messageCount <= 0 || messageCount % interval != 0
+                } == true
                 val waitingForRecursion = depth == 0 && delayLevel > 0 && !stickyActive
                 val coolingDown = phase == WorldBookTiming.Phase.Cooldown
                 val differentGeneration = triggers.isNotEmpty() && generationType.sillyTavernId !in triggers
                 val characterFiltered = characterContext != null && characterFilter != null &&
                     !passesCharacterFilter(characterFilter, characterContext)
+                val excludedByDecorator = !disabled && content.isNotBlank() && (
+                    (loreContent.excludeKeys.isNotEmpty() && loreContent.excludeKeys.any(::matches)) ||
+                        (loreContent.excludeKeysAll.isNotEmpty() && loreContent.excludeKeysAll.all(::matches))
+                    )
                 val forced = loreContent.forceActivation
-                val suppressed = loreContent.suppressActivation && !forced
+                val suppressed = (loreContent.suppressActivation && !forced) || excludedByDecorator || everyMismatch
                 val primaryHits = if (disabled || suppressed || ((constant || forced) && groups.isEmpty()) || stickyActive ||
                     content.isBlank() || differentGeneration || characterFiltered || delayed || coolingDown || waitingForRecursion
                 ) {
@@ -1392,9 +1737,18 @@ internal class SillyTavernImport(private val storage: StorageService) {
                     WorldBookSecondaryLogic.AndAny -> secondaryHits.isNotEmpty()
                 }
                 val probability = triggerProbability(entry, extensions)
-                val embedded = source == CHARACTER_SOURCE
-                val position = entry.lorePlacementField("position", embedded).supportedPosition()
-                val outletName = entry.outletName(embedded, position)
+                val position = loreContent.position
+                    ?: entry.lorePlacementField("position", embedded).supportedPosition()
+                    ?: if (loreContent.role != null) WorldBookInjectionPosition.AtDepth else null
+                val outletName = if (position == WorldBookInjectionPosition.Outlet) {
+                    loreContent.outletName ?: entry.outletName(embedded, position)
+                } else null
+                val injectionDepth = if (position == WorldBookInjectionPosition.AtDepth) {
+                    loreContent.depth ?: entry.injectionDepth(embedded, position) ?: 4
+                } else null
+                val injectionRole = if (position == WorldBookInjectionPosition.AtDepth) {
+                    loreContent.role ?: entry.injectionRole(embedded, position) ?: WorldBookInjectionRole.System
+                } else null
                 val emptyExample = content.length <= WORLD_BOOK_CONTENT_CHAR_LIMIT &&
                     (position == WorldBookInjectionPosition.BeforeExamples || position == WorldBookInjectionPosition.AfterExamples) &&
                     sillyTavernExampleBlocks(content).isEmpty()
@@ -1423,12 +1777,13 @@ internal class SillyTavernImport(private val storage: StorageService) {
                     recursionDepth = depth,
                     position = position,
                     insertionOrder = insertionOrder,
-                    injectionDepth = entry.injectionDepth(embedded, position),
-                    injectionRole = entry.injectionRole(embedded, position),
+                    injectionDepth = injectionDepth,
+                    injectionRole = injectionRole,
                     outletName = outletName,
                     stickyActive = stickyActive,
                     ignoreBudget = ignoreBudget,
                     forcedActivation = forced && status == "injected",
+                    bookName = bookName,
                 )
                 val secondaryScore = if (logic == WorldBookSecondaryLogic.AndAny ||
                     logic == WorldBookSecondaryLogic.AndAll && secondaryHits.size == secondaryKeys.size
@@ -1438,7 +1793,7 @@ internal class SillyTavernImport(private val storage: StorageService) {
 
             fun passesProbability(match: WorldBookMatchDto, seed: String?): Boolean =
                 stickyActive || match.triggerProbability?.let {
-                    passesProbability(it, seed, source, sourceIndex)
+                    passesProbability(it, seed, timingNamespace, sourceIndex)
                 } != false
         }
 
@@ -1455,12 +1810,25 @@ internal class SillyTavernImport(private val storage: StorageService) {
             scanContext: Map<WorldBookScanSource, String> = emptyMap(),
             characterContext: WorldBookCharacterFilterContext? = null,
         ): List<WorldBookMatchDto> {
-            val embeddedEntries = embedded?.let(::loreEntries).orEmpty()
-            val standaloneEntries = standalone?.let(::loreEntries).orEmpty()
-            return evaluateLore(
-                embeddedEntries + standaloneEntries, messages, embeddedEntries.size, availableSlots,
-                embedded, standalone, collectDiagnostics, probabilitySeed, messageCount, timing, generationType, scanContext,
-                characterContext,
+            val sources = buildList {
+                embedded?.let {
+                    add(WorldBookSourceInput(CHARACTER_SOURCE, it, embedded = true, bookName = it.string("name").take(120), scopePriority = 2))
+                }
+                standalone?.let {
+                    add(WorldBookSourceInput(STANDALONE_SOURCE, it, embedded = false, bookName = it.string("name").take(120), scopePriority = 2))
+                }
+            }
+            return evaluateBookSources(
+                sources = sources,
+                messages = messages,
+                availableSlots = availableSlots,
+                collectDiagnostics = collectDiagnostics,
+                probabilitySeed = probabilitySeed,
+                messageCount = messageCount,
+                timing = timing,
+                generationType = generationType,
+                scanContext = scanContext,
+                characterContext = characterContext,
             )
         }
 

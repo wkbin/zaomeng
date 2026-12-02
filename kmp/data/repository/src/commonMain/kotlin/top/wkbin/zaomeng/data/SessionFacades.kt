@@ -5,8 +5,10 @@ import kotlinx.serialization.json.JsonObject
 import okio.Path
 import top.wkbin.zaomeng.data.api.ExportedRunPackage
 import top.wkbin.zaomeng.data.api.AuthorNoteDto
+import top.wkbin.zaomeng.data.api.GlobalWorldBookSummaryDto
 import top.wkbin.zaomeng.data.api.GroupChatSettingsDto
 import top.wkbin.zaomeng.data.api.ImportedSwipePageDto
+import top.wkbin.zaomeng.data.api.SessionWorldBookBindingsDto
 import top.wkbin.zaomeng.data.api.CardGreetingsDto
 import top.wkbin.zaomeng.data.api.UpdateCardGreetingRequest
 import top.wkbin.zaomeng.data.api.ChatSearchResultDto
@@ -81,6 +83,12 @@ interface SessionRepository {
     suspend fun updateSessionTitle(runId: String, sessionId: String, title: String): DialogueSessionDto
     suspend fun updateAuthorNote(runId: String, sessionId: String, note: AuthorNoteDto): AuthorNoteDto
     suspend fun updateGroupSettings(runId: String, sessionId: String, settings: GroupChatSettingsDto): GroupChatSettingsDto
+    suspend fun listGlobalWorldBooks(): List<GlobalWorldBookSummaryDto> = emptyList()
+    suspend fun updateWorldBookBindings(
+        runId: String,
+        sessionId: String,
+        bindings: SessionWorldBookBindingsDto,
+    ): SessionWorldBookBindingsDto = bindings
 
     suspend fun recoverSession(
         runId: String,

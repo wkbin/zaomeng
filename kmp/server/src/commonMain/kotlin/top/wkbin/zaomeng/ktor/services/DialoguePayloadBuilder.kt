@@ -1027,9 +1027,40 @@ class DialoguePayloadBuilder(
                         SillyTavernImport.embeddedBook(it, participants)?.also { book -> SillyTavernImport.loreEntries(book) }
                     }.getOrNull()
                 }
+                val libraryBooks = WorldBookLibraryService(storage).resolveActiveBooks(
+                    runManifest = runManifest,
+                    session = session,
+                    includeGlobal = true,
+                )
+                val worldBookSources = buildList {
+                    addAll(libraryBooks.filter { it.scopePriority < 2 })
+                    embedded?.let {
+                        add(
+                            SillyTavernImport.WorldBookSourceInput(
+                                source = SillyTavernImport.CHARACTER_SOURCE,
+                                book = it,
+                                embedded = true,
+                                bookName = (it["name"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty().take(120),
+                                scopePriority = 2,
+                            ),
+                        )
+                    }
+                    standalone?.let {
+                        add(
+                            SillyTavernImport.WorldBookSourceInput(
+                                source = SillyTavernImport.STANDALONE_SOURCE,
+                                book = it,
+                                embedded = false,
+                                bookName = (it["name"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty().take(120),
+                                scopePriority = 2,
+                            ),
+                        )
+                    }
+                    addAll(libraryBooks.filter { it.scopePriority >= 2 })
+                }
                 val scan = history.takeLast(SillyTavernImport.MAX_SCAN_DEPTH - 1).map { it["message"].orEmpty() } + message
                 val locked = nativeFacts.filter { it["locked"] == true }
-                val scanContext = if (SillyTavernImport.usesScanSources(embedded, standalone)) {
+                val scanContext = if (SillyTavernImport.usesScanSources(worldBookSources.map { it.book })) {
                     val currentCard = card?.takeIf {
                         (it.data["name"] as? JsonPrimitive)?.contentOrNull.orEmpty() in participants
                     }
@@ -1060,8 +1091,9 @@ class DialoguePayloadBuilder(
                         (it.data["name"] as? JsonPrimitive)?.contentOrNull?.trim() in activeFilterNames
                     }?.let { SillyTavernImport.cardMetadata(it).tags.toSet() }.orEmpty(),
                 )
-                val matches = SillyTavernImport.evaluateBooks(
-                    embedded, standalone, scan,
+                val matches = SillyTavernImport.evaluateBookSources(
+                    sources = worldBookSources,
+                    messages = scan,
                     availableSlots = DialoguePromptRules.WORLD_FACT_LIMIT - locked.size,
                     collectDiagnostics = false,
                     probabilitySeed = "$runId\u0000$sessionId\u0000$turnId",

@@ -318,10 +318,14 @@ data class WorldBookMatchDto(
     @SerialName("sticky_active") val stickyActive: Boolean = false,
     @SerialName("ignore_budget") val ignoreBudget: Boolean = false,
     @SerialName("forced_activation") val forcedActivation: Boolean = false,
+    @SerialName("book_name") val bookName: String = "",
 )
 
 @Serializable
-data class ManagedWorldBooksDto(val books: List<ManagedWorldBookDto> = emptyList())
+data class ManagedWorldBooksDto(
+    val books: List<ManagedWorldBookDto> = emptyList(),
+    @SerialName("bound_book_ids") val boundBookIds: List<String> = emptyList(),
+)
 
 @Serializable
 data class ManagedWorldBookDto(
@@ -483,6 +487,46 @@ data class TestWorldBooksRequest(
     val history: List<String> = emptyList(),
     val context: WorldBookTestContext = WorldBookTestContext(),
     @SerialName("active_characters") val activeCharacters: List<String>? = null,
+    @SerialName("include_global") val includeGlobal: Boolean = true,
+    @SerialName("chat_world_book_id") val chatWorldBookId: String? = null,
+    @SerialName("persona_world_book_id") val personaWorldBookId: String? = null,
+)
+
+@Serializable
+data class GlobalWorldBookSummaryDto(
+    @SerialName("book_id") val bookId: String,
+    val name: String = "",
+    val revision: String = "",
+    @SerialName("entry_count") val entryCount: Int = 0,
+    @SerialName("enabled_entry_count") val enabledEntryCount: Int = 0,
+    @SerialName("global_enabled") val globalEnabled: Boolean = false,
+    @SerialName("recursion_enabled") val recursionEnabled: Boolean = false,
+    @SerialName("created_at") val createdAt: String = "",
+    @SerialName("updated_at") val updatedAt: String = "",
+)
+
+@Serializable
+data class GlobalWorldBooksResponse(
+    val items: List<GlobalWorldBookSummaryDto> = emptyList(),
+)
+
+@Serializable
+data class ImportGlobalWorldBookRequest(
+    val filename: String,
+    @SerialName("content_base64") val contentBase64: String,
+    val name: String = "",
+    @SerialName("global_enabled") val globalEnabled: Boolean = false,
+)
+
+@Serializable
+data class UpdateGlobalWorldBookRequest(
+    val name: String? = null,
+    @SerialName("global_enabled") val globalEnabled: Boolean? = null,
+)
+
+@Serializable
+data class RunWorldBookBindingsDto(
+    @SerialName("bound_book_ids") val boundBookIds: List<String> = emptyList(),
 )
 
 @Serializable

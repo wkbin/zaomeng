@@ -9,18 +9,55 @@ import io.ktor.server.routing.*
 import kotlinx.coroutines.withContext
 import top.wkbin.zaomeng.data.api.EditWorldBookEntryRequest
 import top.wkbin.zaomeng.data.api.CreateWorldBookEntryRequest
+import top.wkbin.zaomeng.data.api.GlobalWorldBooksResponse
+import top.wkbin.zaomeng.data.api.ImportGlobalWorldBookRequest
+import top.wkbin.zaomeng.data.api.RunWorldBookBindingsDto
 import top.wkbin.zaomeng.data.api.SetWorldBookEntryRequest
 import top.wkbin.zaomeng.data.api.SetWorldBookRecursionRequest
 import top.wkbin.zaomeng.data.api.TestWorldBooksRequest
+import top.wkbin.zaomeng.data.api.UpdateGlobalWorldBookRequest
 import top.wkbin.zaomeng.ktor.http.respondError
 import top.wkbin.zaomeng.ktor.services.SillyTavernImport
 import top.wkbin.zaomeng.ktor.services.WorldBookChangedException
 import top.wkbin.zaomeng.platform.platformIoDispatcher
 
 internal fun Route.worldBookRoutes(service: SillyTavernImport) {
+    route("/api/web/world-books") {
+        get {
+            call.libraryResponse { GlobalWorldBooksResponse(service.library.listBooks()) }
+        }
+        post {
+            val request = call.receive<ImportGlobalWorldBookRequest>()
+            call.libraryResponse(HttpStatusCode.Created) { service.library.importBook(request) }
+        }
+        patch("/{book_id}") {
+            val request = call.receive<UpdateGlobalWorldBookRequest>()
+            val bookId = requireNotNull(call.parameters["book_id"])
+            call.libraryResponse { service.library.updateBook(bookId, request) }
+        }
+        delete("/{book_id}") {
+            val bookId = requireNotNull(call.parameters["book_id"])
+            call.libraryResponse { service.library.deleteBook(bookId) }
+        }
+        get("/{book_id}/export") {
+            val bookId = requireNotNull(call.parameters["book_id"])
+            call.response.headers.append(HttpHeaders.ContentDisposition, "attachment; filename=world-book.json")
+            call.libraryResponse { service.library.exportBook(bookId) }
+        }
+    }
     route("/api/web/runs/{run_id}/world-books") {
         get {
             call.worldBookResponse { runId -> service.listWorldBooks(runId) }
+        }
+        put("/bindings") {
+            val request = call.receive<RunWorldBookBindingsDto>()
+            call.worldBookResponse { runId -> service.updateRunWorldBookBindings(runId, request) }
+        }
+        post("/{source}/save-to-library") {
+            val source = requireNotNull(call.parameters["source"])
+            call.worldBookResponse(HttpStatusCode.Created) { runId ->
+                service.saveAttachedBookToLibrary(runId, source)
+            }
         }
         get("/{source}/export") {
             call.response.headers.append(HttpHeaders.ContentDisposition, "attachment; filename=world-book.json")
@@ -33,13 +70,16 @@ internal fun Route.worldBookRoutes(service: SillyTavernImport) {
             val request = call.receive<TestWorldBooksRequest>()
             call.worldBookResponse { runId ->
                 service.testWorldBooks(
-                    runId,
-                    request.text,
-                    request.messageCount,
-                    request.generationType,
-                    request.history,
-                    request.context,
-                    request.activeCharacters,
+                    runId = runId,
+                    text = request.text,
+                    messageCount = request.messageCount,
+                    generationType = request.generationType,
+                    history = request.history,
+                    context = request.context,
+                    activeCharacters = request.activeCharacters,
+                    includeGlobal = request.includeGlobal,
+                    chatWorldBookId = request.chatWorldBookId,
+                    personaWorldBookId = request.personaWorldBookId,
                 )
             }
         }
@@ -92,15 +132,31 @@ internal fun Route.worldBookRoutes(service: SillyTavernImport) {
     }
 }
 
-private suspend inline fun <reified T : Any> ApplicationCall.worldBookResponse(crossinline block: (String) -> T) {
+private suspend inline fun <reified T : Any> ApplicationCall.worldBookResponse(
+    status: HttpStatusCode = HttpStatusCode.OK,
+    crossinline block: (String) -> T,
+) {
     try {
         val runId = requireNotNull(parameters["run_id"]) { "缺少书卷 ID。" }
-        respond(withContext(platformIoDispatcher) { block(runId) })
+        respond(status, withContext(platformIoDispatcher) { block(runId) })
     } catch (error: IllegalArgumentException) {
         respondError(HttpStatusCode.BadRequest, error.message ?: "请求无效。")
     } catch (error: NoSuchElementException) {
         respondError(HttpStatusCode.NotFound, error.message ?: "世界书不存在。")
     } catch (error: WorldBookChangedException) {
         respondError(HttpStatusCode.Conflict, error.message.orEmpty())
+    }
+}
+
+private suspend inline fun <reified T : Any> ApplicationCall.libraryResponse(
+    status: HttpStatusCode = HttpStatusCode.OK,
+    crossinline block: () -> T,
+) {
+    try {
+        respond(status, withContext(platformIoDispatcher) { block() })
+    } catch (error: IllegalArgumentException) {
+        respondError(HttpStatusCode.BadRequest, error.message ?: "请求无效。")
+    } catch (error: NoSuchElementException) {
+        respondError(HttpStatusCode.NotFound, error.message ?: "全局世界书不存在。")
     }
 }
