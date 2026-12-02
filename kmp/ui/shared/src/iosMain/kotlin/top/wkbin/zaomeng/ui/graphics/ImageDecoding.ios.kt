@@ -12,9 +12,17 @@ actual fun decodeImageBitmap(bytes: ByteArray): ImageBitmap? = try {
     null
 }
 
-actual fun encodeAvatarAsPng(bytes: ByteArray): ByteArray =
-    Image.makeFromEncoded(bytes).use { image ->
+actual fun encodeAvatarAsPng(bytes: ByteArray): ByteArray {
+    val image = Image.makeFromEncoded(bytes)
+    try {
         require(SillyTavernPng.fitsDimensions(image.width, image.height)) { "头像尺寸过大。" }
-        requireNotNull(image.encodeToData(EncodedImageFormat.PNG)) { "无法生成 PNG 头像。" }
-            .use { it.bytes }
+        val data = requireNotNull(image.encodeToData(EncodedImageFormat.PNG)) { "无法生成 PNG 头像。" }
+        try {
+            return data.bytes
+        } finally {
+            data.close()
+        }
+    } finally {
+        image.close()
     }
+}

@@ -394,9 +394,9 @@ class PluginSystemTests(unittest.TestCase):
         self.assertEqual(unavailable, {})
 
     def test_app_surfaces_plugin_management_entries(self):
-        settings_home = Path(
-            "kmp/feature/settings/src/commonMain/kotlin/"
-            "top/wkbin/zaomeng/feature/settings/SettingsHomeScreen.kt"
+        more_screen = Path(
+            "kmp/app/shared/src/commonMain/kotlin/"
+            "top/wkbin/zaomeng/navigation/MoreScreen.kt"
         ).read_text(encoding="utf-8")
         web_modal = Path("src/web/static/fragments/settings-modal.html").read_text(
             encoding="utf-8"
@@ -404,7 +404,7 @@ class PluginSystemTests(unittest.TestCase):
         web_bootstrap = Path("src/web/static/js/bootstrap.js").read_text(
             encoding="utf-8"
         )
-        self.assertIn('title = "插件"', settings_home)
+        self.assertIn('MoreItem("插件"', more_screen)
         self.assertIn('id="plugin-manager-modal"', web_modal)
         self.assertIn("/web/js/plugin-manager.js", web_bootstrap)
 
@@ -626,7 +626,7 @@ class PluginSystemTests(unittest.TestCase):
         chat_composer = (chat_root / "composer/ChatComposer.kt").read_text(encoding="utf-8")
         chat_screen = (chat_root / "ChatScreen.kt").read_text(encoding="utf-8")
 
-        self.assertIn('Text(if (pluginActionBusy) "插件运行中…" else "插件")', chat_composer)
+        self.assertIn('text = if (pluginActionBusy) "插件运行中…" else "插件"', chat_composer)
         self.assertIn("state.pluginActions.forEach", chat_composer)
         self.assertIn("state.generationEnhancers.forEach", chat_composer)
         chat_view_model = (chat_root / "ChatViewModel.kt").read_text(encoding="utf-8")
