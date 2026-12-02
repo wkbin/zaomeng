@@ -41,7 +41,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "造梦"
-            packageVersion = "2.1.2"
+            packageVersion = "2.2.0"
             vendor = "wkbin"
             // 运行期用到 sun.misc.Unsafe（jpackage 裁剪运行时默认不含 jdk.unsupported）
             modules("jdk.unsupported")
