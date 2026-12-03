@@ -74,8 +74,8 @@ val modelCatalogs = listOf(
     ModelCatalog(
         "anthropic", "Anthropic", "anthropic", "",
         listOf(
-            ModelChoice("claude-sonnet-4-20250514", "Claude Sonnet"),
-            ModelChoice("claude-3-7-sonnet-20250219", "Claude 3.7 Sonnet")
+            ModelChoice("claude-sonnet-4-6", "Claude Sonnet 4.6"),
+            ModelChoice("claude-haiku-4-5", "Claude Haiku 4.5")
         ),
     ),
     ModelCatalog(
