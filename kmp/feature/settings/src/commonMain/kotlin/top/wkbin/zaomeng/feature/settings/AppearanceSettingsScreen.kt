@@ -24,9 +24,13 @@ import io.github.suqi8.coui.kmp.preference.PreferenceCategory
 import io.github.suqi8.coui.kmp.preference.SliderPreference
 import io.github.suqi8.coui.kmp.preference.SwitchPreference
 import io.github.suqi8.coui.kmp.theme.COUITheme
+import io.github.suqi8.coui.kmp.theme.DarkStyle
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import top.wkbin.zaomeng.data.preferences.AppPreferencesRepository
+import top.wkbin.zaomeng.data.preferences.DarkThemeStyle
+import top.wkbin.zaomeng.data.preferences.DynamicColorSpec
+import top.wkbin.zaomeng.data.preferences.DynamicPaletteStyle
 import top.wkbin.zaomeng.data.preferences.ThemeMode
 import top.wkbin.zaomeng.data.preferences.UI_SCALE_DEFAULT
 import top.wkbin.zaomeng.data.preferences.UI_SCALE_MAX
@@ -45,15 +49,64 @@ val ThemeMode.displayName: String
         ThemeMode.DARK -> "深色模式"
     }
 
+val DarkThemeStyle.displayName: String
+    get() = when (this) {
+        DarkThemeStyle.SYSTEM -> "跟随系统"
+        DarkThemeStyle.ENHANCED -> "增强"
+        DarkThemeStyle.MEDIUM -> "适中"
+        DarkThemeStyle.GENTLE -> "柔和"
+    }
+
+private val darkThemeStyleEntries = DarkThemeStyle.entries.map { ListPreferenceEntry(text = it.displayName) }
+
+val DynamicPaletteStyle.displayName: String
+    get() = when (this) {
+        DynamicPaletteStyle.CONTENT -> "内容"
+        DynamicPaletteStyle.TONAL_SPOT -> "色调点"
+        DynamicPaletteStyle.NEUTRAL -> "中性"
+        DynamicPaletteStyle.VIBRANT -> "鲜艳"
+        DynamicPaletteStyle.EXPRESSIVE -> "表现力"
+        DynamicPaletteStyle.RAINBOW -> "彩虹"
+        DynamicPaletteStyle.FRUIT_SALAD -> "果漾"
+        DynamicPaletteStyle.MONOCHROME -> "单色"
+        DynamicPaletteStyle.FIDELITY -> "保真"
+    }
+
+private val dynamicPaletteStyleEntries =
+    DynamicPaletteStyle.entries.map { ListPreferenceEntry(text = it.displayName) }
+
+val DynamicColorSpec.displayName: String
+    get() = when (this) {
+        DynamicColorSpec.SPEC_2021 -> "2021 规范"
+        DynamicColorSpec.SPEC_2025 -> "2025 规范"
+    }
+
+private val dynamicColorSpecEntries =
+    DynamicColorSpec.entries.map { ListPreferenceEntry(text = it.displayName) }
+
+private fun DarkStyle.displayName(): String = when (this) {
+    DarkStyle.Enhanced -> "增强"
+    DarkStyle.Medium -> "适中"
+    DarkStyle.Gentle -> "柔和"
+}
+
 @Composable
 fun AppearanceSettingsScreen(
     onBack: () -> Unit,
     preferencesRepository: AppPreferencesRepository = koinInject(),
 ) {
     val themeMode by preferencesRepository.themeMode.collectAsStateWithLifecycle(ThemeMode.SYSTEM)
+    val darkThemeStyle by preferencesRepository.darkThemeStyle.collectAsStateWithLifecycle(DarkThemeStyle.SYSTEM)
     val themeSeedColorArgb by preferencesRepository.themeSeedColorArgb.collectAsStateWithLifecycle(0L)
     val dynamicColorEnabled by preferencesRepository.dynamicColorEnabled.collectAsStateWithLifecycle(false)
+    val dynamicPaletteStyle by preferencesRepository.dynamicPaletteStyle.collectAsStateWithLifecycle(
+        DynamicPaletteStyle.CONTENT,
+    )
+    val dynamicColorSpec by preferencesRepository.dynamicColorSpec.collectAsStateWithLifecycle(
+        DynamicColorSpec.SPEC_2021,
+    )
     val uiScale by preferencesRepository.uiScale.collectAsStateWithLifecycle(UI_SCALE_DEFAULT)
+    val systemDarkStyle = COUITheme.systemDarkStyle
     var uiScaleDraft by remember { mutableFloatStateOf(uiScale) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(uiScale) { uiScaleDraft = uiScale }
@@ -79,6 +132,31 @@ fun AppearanceSettingsScreen(
                                 },
                                 checked = themeMode == mode,
                                 onClick = { scope.launch { preferencesRepository.setThemeMode(mode) } },
+                            )
+                        }
+                    }
+                    if (themeMode != ThemeMode.LIGHT) {
+                        item(key = "dark_theme_style") {
+                            ListPreference(
+                                title = "深色风格",
+                                summary = when (darkThemeStyle) {
+                                    DarkThemeStyle.SYSTEM -> if (systemDarkStyle != null) {
+                                        "跟随系统（当前：${systemDarkStyle.displayName()}）"
+                                    } else {
+                                        "跟随系统，不支持时默认增强（纯黑背景）。"
+                                    }
+                                    DarkThemeStyle.ENHANCED -> "纯黑背景，对比度最高。"
+                                    DarkThemeStyle.MEDIUM -> "深灰背景，层次更柔和。"
+                                    DarkThemeStyle.GENTLE -> "浅灰背景，降低夜间眩光。"
+                                },
+                                entries = darkThemeStyleEntries,
+                                selectedIndex = DarkThemeStyle.entries.indexOf(darkThemeStyle),
+                                cancelButtonText = "取消",
+                                onSelectedIndexChange = { index ->
+                                    scope.launch {
+                                        preferencesRepository.setDarkThemeStyle(DarkThemeStyle.entries[index])
+                                    }
+                                },
                             )
                         }
                     }
@@ -112,6 +190,57 @@ fun AppearanceSettingsScreen(
                                 scope.launch { preferencesRepository.setDynamicColorEnabled(enabled) }
                             },
                         )
+                    }
+                    if (dynamicColorEnabled) {
+                        item(key = "dynamic_palette_style") {
+                            ListPreference(
+                                title = "调色板风格",
+                                summary = when (dynamicPaletteStyle) {
+                                    DynamicPaletteStyle.CONTENT -> "贴近种子色原色相，层次自然。"
+                                    DynamicPaletteStyle.TONAL_SPOT -> "Material 默认平衡风格，支持 2025 规范。"
+                                    DynamicPaletteStyle.NEUTRAL -> "低饱和中性风格，支持 2025 规范。"
+                                    DynamicPaletteStyle.VIBRANT -> "高饱和明快风格，支持 2025 规范。"
+                                    DynamicPaletteStyle.EXPRESSIVE -> "多色相富表现力风格，支持 2025 规范。"
+                                    DynamicPaletteStyle.RAINBOW -> "丰富彩色点缀，适合高对比层次。"
+                                    DynamicPaletteStyle.FRUIT_SALAD -> "清爽双色搭配，明快活泼。"
+                                    DynamicPaletteStyle.MONOCHROME -> "极简灰度单色风格。"
+                                    DynamicPaletteStyle.FIDELITY -> "高保真还原主题种子色。"
+                                },
+                                entries = dynamicPaletteStyleEntries,
+                                selectedIndex = DynamicPaletteStyle.entries.indexOf(dynamicPaletteStyle),
+                                cancelButtonText = "取消",
+                                onSelectedIndexChange = { index ->
+                                    scope.launch {
+                                        preferencesRepository.setDynamicPaletteStyle(
+                                            DynamicPaletteStyle.entries[index],
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                        item(key = "dynamic_color_spec") {
+                            ListPreference(
+                                title = "色彩规范",
+                                summary = when (dynamicColorSpec) {
+                                    DynamicColorSpec.SPEC_2021 -> "经典 Material 3（2021）动态取色规范。"
+                                    DynamicColorSpec.SPEC_2025 -> if (dynamicPaletteStyle.supportsSpec2025) {
+                                        "新版 Material 3（2025）动态取色规范，色彩对比更鲜明。"
+                                    } else {
+                                        "2025 规范仅支持色调点、中性、鲜艳、表现力风格，当前将自动回退至 2021 规范。"
+                                    }
+                                },
+                                entries = dynamicColorSpecEntries,
+                                selectedIndex = DynamicColorSpec.entries.indexOf(dynamicColorSpec),
+                                cancelButtonText = "取消",
+                                onSelectedIndexChange = { index ->
+                                    scope.launch {
+                                        preferencesRepository.setDynamicColorSpec(
+                                            DynamicColorSpec.entries[index],
+                                        )
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
             }

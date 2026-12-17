@@ -8,6 +8,9 @@ import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.koin.compose.koinInject
 import top.wkbin.zaomeng.data.preferences.AppPreferencesRepository
+import top.wkbin.zaomeng.data.preferences.DarkThemeStyle
+import top.wkbin.zaomeng.data.preferences.DynamicColorSpec
+import top.wkbin.zaomeng.data.preferences.DynamicPaletteStyle
 import top.wkbin.zaomeng.data.preferences.UI_SCALE_DEFAULT
 import top.wkbin.zaomeng.data.preferences.ThemeMode
 import top.wkbin.zaomeng.data.update.AppUpdateUiState
@@ -34,9 +37,12 @@ fun App(
     onThemeChanged: (Boolean) -> Unit = {},
     /** 平台入口在启动时同步读取的持久化主题，避免首帧闪主题；未提供时用默认值。 */
     initialThemeMode: ThemeMode = ThemeMode.SYSTEM,
+    initialDarkThemeStyle: DarkThemeStyle = DarkThemeStyle.SYSTEM,
     initialThemeSeedColorArgb: Long = 0L,
     /** 启动时同步读取的持久化动态取色开关，避免首帧先按静态主题渲染。 */
     initialDynamicColorEnabled: Boolean = false,
+    initialDynamicPaletteStyle: DynamicPaletteStyle = DynamicPaletteStyle.CONTENT,
+    initialDynamicColorSpec: DynamicColorSpec = DynamicColorSpec.SPEC_2021,
     /** 平台入口在启动时同步读取的持久化界面缩放，避免首帧先按 100% 渲染。 */
     initialUiScale: Float = UI_SCALE_DEFAULT,
     /** Android 内置导航返回处理开关切换回调，由平台入口持久化。 */
@@ -54,11 +60,20 @@ fun App(
     val themeMode by preferencesRepository.themeMode.collectAsStateWithLifecycle(
         initialValue = initialThemeMode,
     )
+    val darkThemeStyle by preferencesRepository.darkThemeStyle.collectAsStateWithLifecycle(
+        initialValue = initialDarkThemeStyle,
+    )
     val themeSeedColorArgb by preferencesRepository.themeSeedColorArgb.collectAsStateWithLifecycle(
         initialValue = initialThemeSeedColorArgb,
     )
     val dynamicColorEnabled by preferencesRepository.dynamicColorEnabled.collectAsStateWithLifecycle(
         initialValue = initialDynamicColorEnabled,
+    )
+    val dynamicPaletteStyle by preferencesRepository.dynamicPaletteStyle.collectAsStateWithLifecycle(
+        initialValue = initialDynamicPaletteStyle,
+    )
+    val dynamicColorSpec by preferencesRepository.dynamicColorSpec.collectAsStateWithLifecycle(
+        initialValue = initialDynamicColorSpec,
     )
     val uiScale by preferencesRepository.uiScale.collectAsStateWithLifecycle(
         initialValue = initialUiScale,
@@ -77,7 +92,10 @@ fun App(
     CompositionLocalProvider(LocalDensity provides scaledDensity) {
         ZaomengTheme(
             themeMode = themeMode,
+            darkThemeStyle = darkThemeStyle,
             dynamicColorEnabled = dynamicColorEnabled,
+            dynamicPaletteStyle = dynamicPaletteStyle,
+            dynamicColorSpec = dynamicColorSpec,
             themeSeedColorArgb = themeSeedColorArgb,
         ) {
             val darkTheme = COUITheme.isDark

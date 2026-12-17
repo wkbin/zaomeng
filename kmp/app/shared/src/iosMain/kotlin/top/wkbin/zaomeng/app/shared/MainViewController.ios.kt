@@ -19,8 +19,11 @@ fun MainViewController(): UIViewController {
     return ComposeUIViewController {
         App(
             initialThemeMode = initialPreferences.themeMode,
+            initialDarkThemeStyle = initialPreferences.darkThemeStyle,
             initialThemeSeedColorArgb = initialPreferences.themeSeedColorArgb,
             initialDynamicColorEnabled = initialPreferences.dynamicColorEnabled,
+            initialDynamicPaletteStyle = initialPreferences.dynamicPaletteStyle,
+            initialDynamicColorSpec = initialPreferences.dynamicColorSpec,
             initialUiScale = initialPreferences.uiScale,
         )
     }

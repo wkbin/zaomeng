@@ -8,8 +8,10 @@ import io.github.suqi8.coui.kmp.theme.COUIThemeColors
 enum class ThemeSeedColor(val argb: Long, val displayName: String) {
     DEFAULT(0L, "默认"),
     BLUE(0xFF1A73E8, "蓝"),
+    SKY_BLUE(0xFF0099FF, "天蓝"),
     RED(0xFFEA4335, "红"),
     GREEN(0xFF34A853, "绿"),
+    YELLOW(0xFFFFB300, "黄"),
     PURPLE(0xFF9333EA, "紫"),
     ORANGE(0xFFFB8C00, "橙"),
     TEAL(0xFF009688, "青"),
@@ -22,8 +24,10 @@ enum class ThemeSeedColor(val argb: Long, val displayName: String) {
         get() = when (this) {
             DEFAULT -> COUIThemeColors.Blue
             BLUE -> COUIThemeColors.Blue
+            SKY_BLUE -> COUIThemeColors.SkyBlueDefault
             RED -> COUIThemeColors.Red
             GREEN -> COUIThemeColors.Green
+            YELLOW -> COUIThemeColors.Yellow
             ORANGE -> COUIThemeColors.Orange
             PURPLE, TEAL, PINK, BROWN -> COUIThemeColor.fromColor(Color(argb))
         }

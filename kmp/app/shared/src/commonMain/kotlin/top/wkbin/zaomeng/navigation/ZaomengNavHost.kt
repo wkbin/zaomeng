@@ -5,6 +5,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.launch
@@ -24,8 +26,10 @@ import androidx.navigation3.ui.NavDisplay
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
+import io.github.suqi8.coui.kmp.basic.FloatingNavigationBarScrim
 import io.github.suqi8.coui.kmp.basic.Scaffold
 import io.github.suqi8.coui.kmp.basic.VerticalDivider
+import io.github.suqi8.coui.kmp.theme.COUITheme
 import org.koin.core.parameter.parametersOf
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
@@ -411,21 +415,29 @@ fun ZaomengNavHost(
             bottomBar = { if (bottomNavigation) AppTopLevelBar(pagerState.currentPage, selectTab) },
         ) { navigationPadding ->
             CompositionLocalProvider(LocalCouiNavigationPadding provides navigationPadding) {
-                Row(Modifier.fillMaxSize()) {
-                    if (wideLayout && atTopLevel) {
-                        AppTopLevelRail(pagerState.currentPage, selectTab)
-                        VerticalDivider()
+                Box(Modifier.fillMaxSize()) {
+                    Row(Modifier.fillMaxSize()) {
+                        if (wideLayout && atTopLevel) {
+                            AppTopLevelRail(pagerState.currentPage, selectTab)
+                            VerticalDivider()
+                        }
+                        NavDisplay(
+                            backStack = backStack,
+                            modifier = Modifier.weight(1f).fillMaxSize(),
+                            onBack = popBack,
+                            entryProvider = navEntryProvider,
+                            entryDecorators = listOf(
+                                rememberSaveableStateHolderNavEntryDecorator(),
+                                rememberViewModelStoreNavEntryDecorator(),
+                            ),
+                        )
                     }
-                    NavDisplay(
-                        backStack = backStack,
-                        modifier = Modifier.weight(1f).fillMaxSize(),
-                        onBack = popBack,
-                        entryProvider = navEntryProvider,
-                        entryDecorators = listOf(
-                            rememberSaveableStateHolderNavEntryDecorator(),
-                            rememberViewModelStoreNavEntryDecorator(),
-                        ),
-                    )
+                    if (bottomNavigation) {
+                        FloatingNavigationBarScrim(
+                            modifier = Modifier.align(Alignment.BottomCenter),
+                            color = COUITheme.colorScheme.backgroundWithCard,
+                        )
+                    }
                 }
             }
         }

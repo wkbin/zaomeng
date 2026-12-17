@@ -36,7 +36,7 @@ kotlinxDatetime = "0.8.0"
 paging = "3.5.1"
 navigationevent = "1.1.2"
 jna = "5.19.1"
-coui = "2.1.0"
+coui = "2.3.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }

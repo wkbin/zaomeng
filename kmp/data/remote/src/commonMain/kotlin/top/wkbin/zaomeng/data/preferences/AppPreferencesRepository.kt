@@ -42,8 +42,11 @@ data class AppPreferences(
     val lastSessionId: String = "",
     val chatDisplay: ChatDisplayPreferences = ChatDisplayPreferences(),
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val darkThemeStyle: DarkThemeStyle = DarkThemeStyle.SYSTEM,
     val themeSeedColorArgb: Long = 0L,
     val dynamicColorEnabled: Boolean = false,
+    val dynamicPaletteStyle: DynamicPaletteStyle = DynamicPaletteStyle.CONTENT,
+    val dynamicColorSpec: DynamicColorSpec = DynamicColorSpec.SPEC_2021,
     val uiScale: Float = UI_SCALE_DEFAULT,
     val builtInBackHandlingEnabled: Boolean = true,
     val ttsEnabled: Boolean = true,
@@ -78,8 +81,11 @@ class AppPreferencesRepository(
                     backgroundBlurRadius = (values[KEY_CHAT_BACKGROUND_BLUR_RADIUS] ?: 0f).coerceIn(0f, 32f),
                 ),
                 themeMode = ThemeMode.fromStorageValue(values[KEY_THEME_MODE]),
+                darkThemeStyle = DarkThemeStyle.fromStorageValue(values[KEY_DARK_THEME_STYLE]),
                 themeSeedColorArgb = values[KEY_THEME_SEED_COLOR] ?: 0L,
                 dynamicColorEnabled = values[KEY_DYNAMIC_COLOR_ENABLED] ?: false,
+                dynamicPaletteStyle = DynamicPaletteStyle.fromStorageValue(values[KEY_DYNAMIC_PALETTE_STYLE]),
+                dynamicColorSpec = DynamicColorSpec.fromStorageValue(values[KEY_DYNAMIC_COLOR_SPEC]),
                 uiScale = (values[KEY_UI_SCALE] ?: UI_SCALE_DEFAULT).coerceIn(UI_SCALE_MIN, UI_SCALE_MAX),
                 builtInBackHandlingEnabled = values[KEY_BUILT_IN_BACK_HANDLING_ENABLED]
                     ?: values[KEY_LEGACY_PREDICTIVE_BACK_ENABLED]
@@ -98,12 +104,24 @@ class AppPreferencesRepository(
         .map { it.themeMode }
         .distinctUntilChanged()
 
+    val darkThemeStyle: Flow<DarkThemeStyle> = preferences
+        .map { it.darkThemeStyle }
+        .distinctUntilChanged()
+
     val themeSeedColorArgb: Flow<Long> = preferences
         .map { it.themeSeedColorArgb }
         .distinctUntilChanged()
 
     val dynamicColorEnabled: Flow<Boolean> = preferences
         .map { it.dynamicColorEnabled }
+        .distinctUntilChanged()
+
+    val dynamicPaletteStyle: Flow<DynamicPaletteStyle> = preferences
+        .map { it.dynamicPaletteStyle }
+        .distinctUntilChanged()
+
+    val dynamicColorSpec: Flow<DynamicColorSpec> = preferences
+        .map { it.dynamicColorSpec }
         .distinctUntilChanged()
 
     val uiScale: Flow<Float> = preferences
@@ -230,6 +248,10 @@ class AppPreferencesRepository(
         dataStore.edit { values -> values[KEY_THEME_MODE] = themeMode.storageValue }
     }
 
+    suspend fun setDarkThemeStyle(style: DarkThemeStyle) {
+        dataStore.edit { values -> values[KEY_DARK_THEME_STYLE] = style.storageValue }
+    }
+
     suspend fun setThemeSeedColor(argb: Long) {
         dataStore.edit { values ->
             if (argb == 0L) values.remove(KEY_THEME_SEED_COLOR)
@@ -239,6 +261,14 @@ class AppPreferencesRepository(
 
     suspend fun setDynamicColorEnabled(enabled: Boolean) {
         dataStore.edit { values -> values[KEY_DYNAMIC_COLOR_ENABLED] = enabled }
+    }
+
+    suspend fun setDynamicPaletteStyle(style: DynamicPaletteStyle) {
+        dataStore.edit { values -> values[KEY_DYNAMIC_PALETTE_STYLE] = style.storageValue }
+    }
+
+    suspend fun setDynamicColorSpec(spec: DynamicColorSpec) {
+        dataStore.edit { values -> values[KEY_DYNAMIC_COLOR_SPEC] = spec.storageValue }
     }
 
     suspend fun setUiScale(scale: Float) {
@@ -283,8 +313,11 @@ class AppPreferencesRepository(
         val KEY_CHAT_BACKGROUND_OPACITY = floatPreferencesKey("chat_background_opacity")
         val KEY_CHAT_BACKGROUND_BLUR_RADIUS = floatPreferencesKey("chat_background_blur_radius")
         val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
+        val KEY_DARK_THEME_STYLE = stringPreferencesKey("dark_theme_style")
         val KEY_THEME_SEED_COLOR = longPreferencesKey("theme_seed_color")
         val KEY_DYNAMIC_COLOR_ENABLED = booleanPreferencesKey("dynamic_color_enabled")
+        val KEY_DYNAMIC_PALETTE_STYLE = stringPreferencesKey("dynamic_palette_style")
+        val KEY_DYNAMIC_COLOR_SPEC = stringPreferencesKey("dynamic_color_spec")
         val KEY_UI_SCALE = floatPreferencesKey("ui_scale")
         val KEY_BUILT_IN_BACK_HANDLING_ENABLED = booleanPreferencesKey("built_in_back_handling_enabled")
         // 兼容旧版本曾用于控制系统预测返回的设置值。

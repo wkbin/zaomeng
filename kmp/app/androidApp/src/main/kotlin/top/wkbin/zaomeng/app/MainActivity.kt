@@ -74,8 +74,11 @@ class MainActivity : ComponentActivity() {
                 launchChaptersRunId = pendingChaptersRunId,
                 onChaptersLaunchConsumed = { pendingChaptersRunId = null },
                 initialThemeMode = initialPreferences.themeMode,
+                initialDarkThemeStyle = initialPreferences.darkThemeStyle,
                 initialThemeSeedColorArgb = initialPreferences.themeSeedColorArgb,
                 initialDynamicColorEnabled = initialPreferences.dynamicColorEnabled,
+                initialDynamicPaletteStyle = initialPreferences.dynamicPaletteStyle,
+                initialDynamicColorSpec = initialPreferences.dynamicColorSpec,
                 initialUiScale = initialPreferences.uiScale,
                 initialBuiltInBackHandlingEnabled = initialPreferences.builtInBackHandlingEnabled,
                 onBuiltInBackHandlingEnabledChange = { enabled ->

@@ -114,8 +114,11 @@ fun main() {
                     DesktopUpdatePreferences.startupCheckDisabled = disabled
                 },
                 initialThemeMode = initialPreferences.themeMode,
+                initialDarkThemeStyle = initialPreferences.darkThemeStyle,
                 initialThemeSeedColorArgb = initialPreferences.themeSeedColorArgb,
                 initialDynamicColorEnabled = initialPreferences.dynamicColorEnabled,
+                initialDynamicPaletteStyle = initialPreferences.dynamicPaletteStyle,
+                initialDynamicColorSpec = initialPreferences.dynamicColorSpec,
                 initialUiScale = initialPreferences.uiScale,
                 onThemeChanged = { dark -> applyNativeTitleBarTheme(window, dark) },
                 overlay = {
