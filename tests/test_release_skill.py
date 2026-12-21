@@ -31,7 +31,7 @@ class ReleaseSkillScriptTests(unittest.TestCase):
                 "---\n"
                 "name: zaomeng-skill\n"
                 "description: test skill\n"
-                "license: MIT-0\n"
+                "license: LicenseRef-MITNC-1.0\n"
                 "metadata:\n"
                 "  version: 7.7.7\n"
                 "---\n"

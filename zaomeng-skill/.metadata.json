@@ -5,7 +5,7 @@
   "semver": "4.1.8",
   "version": "4.1.8",
   "description": "面向中文小说人物蒸馏、关系抽取、关系图谱与角色对话的 ClawHub skill。",
-  "license": "MIT-0",
+  "license": "LicenseRef-MITNC-1.0",
   "entry": "SKILL.md",
   "readme": "README.md",
   "readmeEn": "README_EN.md",

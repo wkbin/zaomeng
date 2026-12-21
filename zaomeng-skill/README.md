@@ -19,7 +19,7 @@
 | 模式 | LLM-first |
 | 适用宿主 | OpenClaw、ClawHub、Hermes、其他 host-managed agent |
 | 核心能力 | 人物蒸馏、关系抽取、关系图谱、宿主驱动角色对话 |
-| 许可证 | `MIT-0` |
+| 许可证 | [`MITNC-1.0`](LICENSE)（`LicenseRef-MITNC-1.0`） |
 
 ## 它能做什么
 
@@ -321,6 +321,7 @@ runtime/data/characters/<novel_id>/<角色名>/
 - `INSTALL.md`
 - `MANIFEST.md`
 - `PUBLISH.md`
+- `LICENSE`
 - `requirements.txt`
 - `prompts/`
 - `references/`
@@ -328,4 +329,4 @@ runtime/data/characters/<novel_id>/<角色名>/
 
 ## License
 
-`MIT-0`
+[`MITNC-1.0`](LICENSE)（`LicenseRef-MITNC-1.0`）

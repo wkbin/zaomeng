@@ -8,7 +8,7 @@
 
 Distill Chinese novel characters into reusable persona bundles, extract relationship graphs, and let characters speak again with their own personality, stance, bonds, and memory.
 
-[![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-8A2BE2.svg)](LICENSE) · [Website](https://wkbin.github.io/zaomeng/) · [中文](README.md)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE) · [Website](https://wkbin.github.io/zaomeng/) · [中文](README.md)
 
 ## Project layout
 
@@ -68,4 +68,4 @@ Common commands after install: `zaomeng web --reload` (starts the Web UI at `htt
 
 ## License
 
-[AGPL-3.0](LICENSE)
+[MITNC-1.0](LICENSE)

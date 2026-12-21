@@ -5,7 +5,7 @@
 - Type: OpenClaw Skill
 - Name: zaomeng-skill
 - Display Name: 造梦技能
-- License: MIT-0
+- License: LicenseRef-MITNC-1.0
 - Category: Writing / Roleplay / Character Simulation
 
 ## 风险说明

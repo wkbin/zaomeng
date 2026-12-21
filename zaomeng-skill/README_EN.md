@@ -19,7 +19,7 @@ This skill runs inside a host-managed environment. The host performs the actual 
 | Mode | LLM-first |
 | Host Targets | OpenClaw, ClawHub, Hermes, other host-managed agents |
 | Core Capabilities | character distillation, relation extraction, graph export, host-driven dialogue |
-| License | `MIT-0` |
+| License | [`MITNC-1.0`](LICENSE) (`LicenseRef-MITNC-1.0`) |
 
 ## What It Does
 
@@ -312,4 +312,4 @@ Depending on available evidence, split persona files may also exist:
 
 ## License
 
-`MIT-0`
+[`MITNC-1.0`](LICENSE) (`LicenseRef-MITNC-1.0`)

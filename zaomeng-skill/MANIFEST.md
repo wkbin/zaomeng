@@ -8,6 +8,7 @@
 - `SKILL.md`
 - `INSTALL.md`
 - `PUBLISH.md`
+- `LICENSE`
 - `requirements.txt`
 
 ## Helper 脚本

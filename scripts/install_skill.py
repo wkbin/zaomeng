@@ -20,6 +20,7 @@ PROMPT_FIRST_FILES = (
     "INSTALL.md",
     "MANIFEST.md",
     "PUBLISH.md",
+    "LICENSE",
     "requirements.txt",
 )
 PROMPT_FIRST_DIRS = (

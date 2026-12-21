@@ -31,7 +31,7 @@ class SkillVersionSyncTests(unittest.TestCase):
                 "---\n"
                 "name: zaomeng-skill\n"
                 "description: test skill\n"
-                "license: MIT-0\n"
+                "license: LicenseRef-MITNC-1.0\n"
                 "metadata:\n"
                 "  version: 1.0.0\n"
                 "---\n"

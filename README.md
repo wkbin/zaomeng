@@ -8,7 +8,7 @@
 
 把中文小说人物蒸馏成可复用的人物包，抽取关系图谱，再让角色按自己的性格、立场、关系和记忆重新开口说话。
 
-[![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-8A2BE2.svg)](LICENSE) · [官网](https://wkbin.github.io/zaomeng/) · [English](README.en.md)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE) · [官网](https://wkbin.github.io/zaomeng/) · [English](README.en.md)
 
 ## 项目构成
 
@@ -85,4 +85,4 @@ zaomeng
 
 ## 许可证
 
-[AGPL-3.0](LICENSE)
+[MITNC-1.0](LICENSE)
