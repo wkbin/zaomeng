@@ -22,27 +22,37 @@ internal class IosPlatformTts : PlatformTts {
     override val currentSpeakingId: StateFlow<String?> = _currentSpeakingId.asStateFlow()
 
     private var activeId: String? = null
+    private var activeUtterance: AVSpeechUtterance? = null
 
     private val delegate = object : NSObject(), AVSpeechSynthesizerDelegateProtocol {
         // didStart / didFinish / didCancel 在 Kotlin 侧签名完全相同，需要显式声明 Obj-C 选择器
         @ObjCSignatureOverride
         override fun speechSynthesizer(synthesizer: AVSpeechSynthesizer, didStartSpeechUtterance: AVSpeechUtterance) {
-            _isSpeaking.value = true
-            _currentSpeakingId.value = activeId
+            if (didStartSpeechUtterance === activeUtterance) {
+                _isSpeaking.value = true
+                _currentSpeakingId.value = activeId
+            }
         }
 
         @ObjCSignatureOverride
         override fun speechSynthesizer(synthesizer: AVSpeechSynthesizer, didFinishSpeechUtterance: AVSpeechUtterance) {
-            _isSpeaking.value = false
-            _currentSpeakingId.value = null
-            activeId = null
+            if (didFinishSpeechUtterance === activeUtterance) {
+                _isSpeaking.value = false
+                _currentSpeakingId.value = null
+                activeId = null
+                activeUtterance = null
+            }
         }
 
         @ObjCSignatureOverride
         override fun speechSynthesizer(synthesizer: AVSpeechSynthesizer, didCancelSpeechUtterance: AVSpeechUtterance) {
-            _isSpeaking.value = false
-            _currentSpeakingId.value = null
-            activeId = null
+            // 切换到新语句时上一句的异步 didCancel 会晚到，仅在仍指向当前活跃 utterance 时才清理状态。
+            if (didCancelSpeechUtterance === activeUtterance) {
+                _isSpeaking.value = false
+                _currentSpeakingId.value = null
+                activeId = null
+                activeUtterance = null
+            }
         }
     }
 
@@ -64,6 +74,7 @@ internal class IosPlatformTts : PlatformTts {
 
         activeId = id
         val utterance = AVSpeechUtterance(string = clean)
+        activeUtterance = utterance
         utterance.voice = AVSpeechSynthesisVoice.voiceWithLanguage("zh-CN")
         utterance.pitchMultiplier = pitch.coerceIn(0.5f, 2.0f)
         utterance.rate = (speed * 0.5f).coerceIn(0.1f, 1.0f)
@@ -74,16 +85,18 @@ internal class IosPlatformTts : PlatformTts {
     }
 
     override fun stop() {
+        activeId = null
+        activeUtterance = null
         if (synthesizer.isSpeaking()) {
             synthesizer.stopSpeakingAtBoundary(platform.AVFAudio.AVSpeechBoundary.AVSpeechBoundaryImmediate)
         }
         _isSpeaking.value = false
         _currentSpeakingId.value = null
-        activeId = null
     }
 
     override fun shutdown() {
         stop()
+        synthesizer.delegate = null
     }
 }
 
@@ -92,7 +105,7 @@ actual fun rememberPlatformTts(): PlatformTts {
     val platformTts = remember { IosPlatformTts() }
     DisposableEffect(Unit) {
         onDispose {
-            platformTts.stop()
+            platformTts.shutdown()
         }
     }
     return platformTts

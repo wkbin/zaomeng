@@ -6,14 +6,16 @@ import androidx.compose.runtime.remember
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.io.File
 
 internal class JvmPlatformTts : PlatformTts {
-    private val scope = CoroutineScope(Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val processLock = Any()
     private val _isSpeaking = MutableStateFlow(false)
     override val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
 
@@ -59,15 +61,28 @@ internal class JvmPlatformTts : PlatformTts {
         }
     }
 
+    private fun runSpeechProcess(builder: ProcessBuilder) {
+        val process = builder
+            .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            .redirectError(ProcessBuilder.Redirect.DISCARD)
+            .start()
+        synchronized(processLock) {
+            activeProcess = process
+        }
+        try {
+            process.waitFor()
+        } finally {
+            synchronized(processLock) {
+                if (activeProcess === process) activeProcess = null
+            }
+        }
+    }
+
     private fun speakWindows(text: String, speed: Float) {
         val rate = ((speed - 1.0f) * 5).toInt().coerceIn(-10, 10)
         val escaped = text.replace("'", "''").replace("\"", "`\"")
         val script = "Add-Type -AssemblyName System.Speech; \$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; \$s.Rate = $rate; \$s.Speak('$escaped');"
-        val process = ProcessBuilder("powershell", "-NoProfile", "-NonInteractive", "-Command", script)
-            .redirectErrorStream(true)
-            .start()
-        activeProcess = process
-        process.waitFor()
+        runSpeechProcess(ProcessBuilder("powershell", "-NoProfile", "-NonInteractive", "-Command", script))
     }
 
     private fun speakMac(text: String, speed: Float, voiceName: String) {
@@ -76,36 +91,32 @@ internal class JvmPlatformTts : PlatformTts {
         if (voiceName.isNotBlank()) {
             cmd.addAll(listOf("-v", voiceName))
         }
+        cmd.add("--")
         cmd.add(text)
-        val process = ProcessBuilder(cmd)
-            .redirectErrorStream(true)
-            .start()
-        activeProcess = process
-        process.waitFor()
+        runSpeechProcess(ProcessBuilder(cmd))
     }
 
     private fun speakLinux(text: String, speed: Float) {
         val rate = ((speed - 1.0f) * 50).toInt().coerceIn(-50, 50)
-        val process = ProcessBuilder("spd-say", "-r", rate.toString(), "-l", "zh", text)
-            .redirectErrorStream(true)
-            .start()
-        activeProcess = process
-        process.waitFor()
+        runSpeechProcess(ProcessBuilder("spd-say", "-r", rate.toString(), "-l", "zh", "--", text))
     }
 
     override fun stop() {
         activeJob?.cancel()
         activeJob = null
+        val proc = synchronized(processLock) {
+            activeProcess.also { activeProcess = null }
+        }
         try {
-            activeProcess?.destroyForcibly()
+            proc?.destroyForcibly()
         } catch (_: Exception) {}
-        activeProcess = null
         _isSpeaking.value = false
         _currentSpeakingId.value = null
     }
 
     override fun shutdown() {
         stop()
+        scope.cancel()
     }
 }
 
@@ -114,7 +125,7 @@ actual fun rememberPlatformTts(): PlatformTts {
     val platformTts = remember { JvmPlatformTts() }
     DisposableEffect(Unit) {
         onDispose {
-            platformTts.stop()
+            platformTts.shutdown()
         }
     }
     return platformTts

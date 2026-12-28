@@ -144,4 +144,27 @@ class SillyTavernRegexTest {
             ),
         )
     }
+
+    @Test
+    fun `handles unescaped slashes in character classes and dollar replacement tokens`() {
+        val context = SillyTavernMacroContext(character = "林晚", user = "旅人")
+        val scripts = listOf(
+            SillyTavernRegexScriptDto(
+                id = "slash-class",
+                findRegex = "/a[+-/*]b/gi",
+                replaceString = "[${'$'}&|${'$'}${'$'}1]",
+                placement = listOf(SillyTavernRegexPlacement.AI_OUTPUT),
+            ),
+        )
+        assertTrue(isValidSillyTavernRegexPattern("/a[+-/*]b/gi"))
+        assertEquals(
+            "算式 [a/b|\$1] 与 [A+B|\$1]",
+            applySillyTavernRegexScripts(
+                "算式 a/b 与 A+B",
+                scripts,
+                SillyTavernRegexPlacement.AI_OUTPUT,
+                context,
+            ),
+        )
+    }
 }

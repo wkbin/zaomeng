@@ -208,8 +208,12 @@ internal fun String.chineseMode(): String = when (this) {
 }
 
 /**
- * 稳定的消息 key：不依赖列表下标，向上加载历史前插时不会导致 key 漂移。
- * （同一 turn 内同 speaker 的重复文本也几乎不可能冲突。）
+ * 稳定的消息基础 key：优先使用服务端分配的全局单调 `seq`，向上加载历史前插时不会导致 key 漂移；
+ * 未带 `seq` 的旧消息或流式临时项回退到内容指纹，并由列表层做冲突去重。
  */
 internal fun TranscriptItemDto.transcriptKey(): String =
-    "$turnId|$speaker|$timestamp|${message.hashCode()}"
+    if (seq >= 0) {
+        "seq-$seq"
+    } else {
+        "$turnId|$speaker|$timestamp|${message.hashCode()}"
+    }

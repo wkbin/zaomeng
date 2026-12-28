@@ -21,8 +21,12 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import top.wkbin.zaomeng.backend.BackendEndpointProvider
 import top.wkbin.zaomeng.backend.BackendEndpoint
+import io.ktor.http.HttpHeaders
 import io.ktor.http.encodeURLParameter
+import io.ktor.http.encodeURLPathPart
 import top.wkbin.zaomeng.client.platform.ClientLog
+import top.wkbin.zaomeng.platform.PlatformStreamingResponse
+import top.wkbin.zaomeng.platform.withStreamingHttpPost
 
 class KtorDialogueClient(
     private val http: KtorHttpClientProvider,
@@ -30,12 +34,36 @@ class KtorDialogueClient(
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    /** 流式回复（SSE）：走平台 HTTP 流式读取（Android/桌面均为 OkHttp），返回 okio.BufferedSource 供逐行解析。 */
-    suspend fun streamReply(runId: String, sessionId: String, payload: DialogueReplyRequest): okio.BufferedSource {
+    /**
+     * 流式回复（SSE）：统一走 [withStreamingHttpPost]，Android/桌面用可随协程取消的 OkHttp 流，
+     * iOS 在 Darwin `preparePost(...).execute { ... }` 作用域内增量读取，避免 0 参 `execute()` 缓冲到 EOF。
+     */
+    suspend fun <T> withReplyStream(
+        runId: String,
+        sessionId: String,
+        payload: DialogueReplyRequest,
+        consume: suspend (PlatformStreamingResponse) -> T,
+    ): T {
         val endpoint = endpointProvider.requireKtorEndpoint()
-        val url = "${endpoint.baseUrl.trimEnd('/')}/api/web/runs/$runId/dialogue/sessions/$sessionId/reply/stream"
+        val url = "${endpoint.baseUrl.trimEnd('/')}/api/web/runs/${runId.encodeURLPathPart()}/dialogue/sessions/${sessionId.encodeURLPathPart()}/reply/stream"
         val requestBody = http.json.encodeToString(DialogueReplyRequest.serializer(), payload)
-        return openStreamingResponse(url, requestBody, http.bearerToken())
+        val headers = buildMap {
+            val token = http.bearerToken()
+            if (token.isNotBlank()) {
+                put(HttpHeaders.Authorization, "Bearer $token")
+            }
+        }
+        return withStreamingHttpPost(url = url, headers = headers, body = requestBody) { response ->
+            if (response.statusCode !in 200..299) {
+                val body = runCatching { response.readRemainingText() }.getOrDefault("")
+                throw StreamingHttpException(
+                    response.statusCode,
+                    "Streaming request failed: ${response.statusCode} ${response.statusDescription}",
+                    body,
+                )
+            }
+            consume(response)
+        }
     }
 
     // ------------------------------------------------------------------
@@ -227,13 +255,19 @@ class KtorDialogueClient(
     private suspend fun decodeObject(response: HttpResponse): JsonObject {
         val text = response.bodyAsText()
         return runCatching { json.parseToJsonElement(text).jsonObject }
-            .getOrElse { error -> ClientLog.e(TAG, "Failed to decode JsonObject. Body: $text", error); throw error }
+            .getOrElse { error ->
+                ClientLog.e(TAG, "Failed to decode JsonObject (${text.length} chars): ${text.take(240)}", error)
+                throw error
+            }
     }
 
     private suspend fun decodeSession(response: HttpResponse): DialogueSessionDto {
         val text = response.bodyAsText()
         return runCatching { json.decodeFromString<DialogueSessionDto>(text) }
-            .getOrElse { error -> ClientLog.e(TAG, "Failed to decode DialogueSessionDto. Body: $text", error); throw error }
+            .getOrElse { error ->
+                ClientLog.e(TAG, "Failed to decode DialogueSessionDto (${text.length} chars): ${text.take(240)}", error)
+                throw error
+            }
     }
 
     private suspend fun request(block: suspend (BackendEndpoint) -> HttpResponse): HttpResponse {

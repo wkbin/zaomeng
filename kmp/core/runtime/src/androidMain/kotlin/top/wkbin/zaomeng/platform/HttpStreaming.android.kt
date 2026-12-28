@@ -3,6 +3,8 @@ package top.wkbin.zaomeng.platform
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -31,8 +33,16 @@ actual suspend fun <T> withStreamingHttpPost(
         .url(url)
         .post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
     headers.forEach { (name, value) -> requestBuilder.header(name, value) }
-    val response = withContext(Dispatchers.IO) { streamingHttpClient.newCall(requestBuilder.build()).execute() }
-    return response.use { consume(OkHttpStreamingResponse(it)) }
+    val call = streamingHttpClient.newCall(requestBuilder.build())
+    val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+        if (cause != null) call.cancel()
+    }
+    return try {
+        val response = withContext(Dispatchers.IO) { call.execute() }
+        response.use { consume(OkHttpStreamingResponse(it)) }
+    } finally {
+        cancelHandle?.dispose()
+    }
 }
 
 private class OkHttpStreamingResponse(

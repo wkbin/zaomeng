@@ -32,6 +32,9 @@ data class ChatDisplayPreferences(
     val backgroundImageUri: String = "",
     val backgroundOpacity: Float = 0.35f,
     val backgroundBlurRadius: Float = 0f,
+    val ttsEnabled: Boolean = true,
+    val ttsSpeechRate: Float = 1.0f,
+    val ttsAutoPlayObserve: Boolean = false,
 )
 
 data class AppPreferences(
@@ -63,6 +66,9 @@ class AppPreferencesRepository(
             if (error is IOException) emit(emptyPreferences()) else throw error
         }
         .map { values ->
+            val ttsEnabled = values[KEY_TTS_ENABLED] ?: true
+            val ttsSpeechRate = (values[KEY_TTS_SPEECH_RATE] ?: 1.0f).coerceIn(0.5f, 2.0f)
+            val ttsAutoPlayObserve = values[KEY_TTS_AUTO_PLAY_OBSERVE] ?: false
             AppPreferences(
                 defaultCharacters = values[KEY_DEFAULT_CHARACTERS].orEmpty(),
                 autoDistill = values[KEY_AUTO_DISTILL] ?: true,
@@ -79,6 +85,9 @@ class AppPreferencesRepository(
                     backgroundImageUri = values[KEY_CHAT_BACKGROUND_IMAGE_URI].orEmpty(),
                     backgroundOpacity = (values[KEY_CHAT_BACKGROUND_OPACITY] ?: 0.35f).coerceIn(0.1f, 1f),
                     backgroundBlurRadius = (values[KEY_CHAT_BACKGROUND_BLUR_RADIUS] ?: 0f).coerceIn(0f, 32f),
+                    ttsEnabled = ttsEnabled,
+                    ttsSpeechRate = ttsSpeechRate,
+                    ttsAutoPlayObserve = ttsAutoPlayObserve,
                 ),
                 themeMode = ThemeMode.fromStorageValue(values[KEY_THEME_MODE]),
                 darkThemeStyle = DarkThemeStyle.fromStorageValue(values[KEY_DARK_THEME_STYLE]),
@@ -87,12 +96,11 @@ class AppPreferencesRepository(
                 dynamicPaletteStyle = DynamicPaletteStyle.fromStorageValue(values[KEY_DYNAMIC_PALETTE_STYLE]),
                 dynamicColorSpec = DynamicColorSpec.fromStorageValue(values[KEY_DYNAMIC_COLOR_SPEC]),
                 uiScale = (values[KEY_UI_SCALE] ?: UI_SCALE_DEFAULT).coerceIn(UI_SCALE_MIN, UI_SCALE_MAX),
-                builtInBackHandlingEnabled = values[KEY_BUILT_IN_BACK_HANDLING_ENABLED]
-                    ?: values[KEY_LEGACY_PREDICTIVE_BACK_ENABLED]
-                    ?: true,
-                ttsEnabled = values[KEY_TTS_ENABLED] ?: true,
-                ttsSpeechRate = (values[KEY_TTS_SPEECH_RATE] ?: 1.0f).coerceIn(0.5f, 2.0f),
-                ttsAutoPlayObserve = values[KEY_TTS_AUTO_PLAY_OBSERVE] ?: false,
+                // 历史返回手势开关在 UI 下线后统一重置为默认开启，避免旧 false 配置永久锁死内置返回处理。
+                builtInBackHandlingEnabled = true,
+                ttsEnabled = ttsEnabled,
+                ttsSpeechRate = ttsSpeechRate,
+                ttsAutoPlayObserve = ttsAutoPlayObserve,
             )
         }
 
@@ -237,6 +245,9 @@ class AppPreferencesRepository(
             else values[KEY_CHAT_BACKGROUND_IMAGE_URI] = preferences.backgroundImageUri
             values[KEY_CHAT_BACKGROUND_OPACITY] = preferences.backgroundOpacity.coerceIn(0.1f, 1f)
             values[KEY_CHAT_BACKGROUND_BLUR_RADIUS] = preferences.backgroundBlurRadius.coerceIn(0f, 32f)
+            values[KEY_TTS_ENABLED] = preferences.ttsEnabled
+            values[KEY_TTS_SPEECH_RATE] = preferences.ttsSpeechRate.coerceIn(0.5f, 2.0f)
+            values[KEY_TTS_AUTO_PLAY_OBSERVE] = preferences.ttsAutoPlayObserve
         }
     }
 

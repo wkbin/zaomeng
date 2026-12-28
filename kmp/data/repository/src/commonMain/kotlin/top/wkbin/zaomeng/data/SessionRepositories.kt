@@ -290,7 +290,7 @@ class DialogueRepositoryImpl(
         includePromptPreview: Boolean,
     ): Flow<DialogueStreamEvent> = flow {
         try {
-            val source = ktorDialogue.streamReply(
+            ktorDialogue.withReplyStream(
                 runId = runId,
                 sessionId = sessionId,
                 payload = DialogueReplyRequest(
@@ -305,14 +305,13 @@ class DialogueRepositoryImpl(
                     operationId = operationId,
                     includePromptPreview = includePromptPreview,
                 ),
-            )
-            try {
+            ) { response ->
                 var eventName = "message"
                 val dataLines = mutableListOf<String>()
                 var terminalReceived = false
 
                 while (!terminalReceived) {
-                    val line = source.readUtf8Line() ?: break
+                    val line = response.readUtf8Line() ?: break
                     when {
                         line.isEmpty() && dataLines.isNotEmpty() -> {
                             val event = parseDialogueStreamEvent(
@@ -346,8 +345,6 @@ class DialogueRepositoryImpl(
                 if (!terminalReceived) {
                     throw ApiRequestException("流式连接提前结束，可安全重试这次发送。")
                 }
-            } finally {
-                source.close()
             }
         } catch (cancelled: CancellationException) {
             throw cancelled

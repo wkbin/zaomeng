@@ -381,11 +381,18 @@ class DialoguePayloadBuilder(
     }
 
     private fun jsonValueToAny(value: kotlinx.serialization.json.JsonElement?): Any? = when (value) {
-        null -> null
+        null, kotlinx.serialization.json.JsonNull -> null
         is JsonObject -> value.mapValues { jsonValueToAny(it.value) }
         is JsonArray -> value.map { jsonValueToAny(it) }
-        is kotlinx.serialization.json.JsonPrimitive ->
-            if (value.isString) value.content else value.contentOrNull ?: value.toString()
+        is kotlinx.serialization.json.JsonPrimitive -> if (value.isString) {
+            value.content
+        } else {
+            value.content.toBooleanStrictOrNull()
+                ?: value.content.toIntOrNull()
+                ?: value.content.toLongOrNull()
+                ?: value.content.toDoubleOrNull()
+                ?: value.contentOrNull
+        }
     }
 
     private fun stringList(value: Any?): List<String> =
@@ -806,7 +813,7 @@ class DialoguePayloadBuilder(
      * 从 session["state"] 的 scene/presence/progression 汇总，并合并 session["scene_progress"] 覆盖。
      */
     private fun loadCanonicalSceneProgress(session: JsonObject): Map<String, Any?> {
-        val state = session["state"]?.jsonObject ?: emptyMap()
+        val state = session["state"]?.jsonObject?.let { jsonMap(it) } ?: emptyMap()
         val scene = (state["scene"] as? Map<*, *>)?.mapKeys { it.key.toString() } ?: emptyMap()
         val presence = (state["presence"] as? Map<*, *>)?.mapKeys { it.key.toString() } ?: emptyMap()
         val progression = (state["progression"] as? Map<*, *>)?.mapKeys { it.key.toString() } ?: emptyMap()
@@ -845,19 +852,19 @@ class DialoguePayloadBuilder(
 
     /** 事件信号（对齐 Python _canonical_event_signals：state.signals 或 session.event_signals）。 */
     private fun loadEventSignals(session: JsonObject): Map<String, Any?> {
-        val state = session["state"]?.jsonObject ?: emptyMap()
+        val state = session["state"]?.jsonObject?.let { jsonMap(it) } ?: emptyMap()
         val signals = (state["signals"] as? Map<*, *>)?.mapKeys { it.key.toString() }
-            ?: session["event_signals"]?.jsonObject
+            ?: session["event_signals"]?.jsonObject?.let { jsonMap(it) }
             ?: SceneProgressState.emptyEventSignalsState()
         return signals
     }
 
     /** 角色快照（对齐 Python _canonical_character_snapshots）。 */
     private fun loadCharacterSnapshots(session: JsonObject): Map<String, Any?> {
-        val state = session["state"]?.jsonObject ?: emptyMap()
+        val state = session["state"]?.jsonObject?.let { jsonMap(it) } ?: emptyMap()
         val characters = (state["characters"] as? Map<*, *>)?.mapKeys { it.key.toString() } ?: emptyMap()
         val snapshots = (characters["snapshots"] as? Map<*, *>)?.mapKeys { it.key.toString() }
-            ?: session["character_snapshots"]?.jsonObject
+            ?: session["character_snapshots"]?.jsonObject?.let { jsonMap(it) }
             ?: emptyMap()
         return snapshots
     }

@@ -64,6 +64,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -73,6 +74,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -109,8 +111,10 @@ import top.wkbin.zaomeng.platform.rememberPlatformImage
 import top.wkbin.zaomeng.platform.rememberPlatformTts
 import top.wkbin.zaomeng.ui.graphics.decodeImageBitmap
 import top.wkbin.zaomeng.ui.format.toLocalDateTimeDisplay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
@@ -127,6 +131,7 @@ internal fun Transcript(
     streamingReplies: List<StreamingReplyPart>,
     pendingUserMessage: PendingUserMessage?,
     displayPreferences: ChatDisplayPreferences,
+    continuousObserveActive: Boolean = false,
     readingLayout: Boolean,
     actionsEnabled: Boolean,
     includeInnerThoughts: Boolean,
@@ -146,6 +151,21 @@ internal fun Transcript(
     val tts = rememberPlatformTts()
     val isSpeaking by tts.isSpeaking.collectAsStateWithLifecycle()
     val speakingId by tts.currentSpeakingId.collectAsStateWithLifecycle()
+    val avatarBitmaps by produceState(
+        initialValue = emptyMap<String, ImageBitmap>(),
+        avatarBytes,
+    ) {
+        value = withContext(Dispatchers.Default) {
+            avatarBytes.mapNotNull { (speaker, bytes) ->
+                decodeImageBitmap(bytes)?.let { speaker to it }
+            }.toMap()
+        }
+    }
+    LaunchedEffect(displayPreferences.ttsEnabled) {
+        if (!displayPreferences.ttsEnabled && isSpeaking) {
+            tts.stop()
+        }
+    }
     val bottomThresholdPx = with(LocalDensity.current) { 24.dp.roundToPx() }
     val transcript = session.transcript
     var swipeMessageIndex by rememberSaveable(session.runId, session.sessionId) { mutableStateOf<String?>(null) }
@@ -210,15 +230,54 @@ internal fun Transcript(
             }
     }
 
+    val hasHistoryHeader = hasMoreHistory || loadingEarlier
     val visibleCount = transcript.size + streamingReplies.size +
             (if (sending && modelReasoning.isNotBlank()) 1 else 0) +
             if (pendingUserMessage == null) 0 else 1
-    val lastContentIndex = (visibleCount - 1).coerceAtLeast(0)
+    val lastContentIndex = ((if (hasHistoryHeader) 1 else 0) + visibleCount - 1).coerceAtLeast(0)
+    // 为同一回合或迁移聊天中可能出现相同基础 key 的消息附加稳定序号，彻底杜绝 LazyColumn 重复 key 崩溃。
+    val transcriptKeys = remember(transcript) {
+        val seen = HashMap<String, Int>(transcript.size)
+        transcript.map { item ->
+            val base = item.transcriptKey()
+            val count = (seen[base] ?: 0) + 1
+            seen[base] = count
+            if (count == 1) base else "$base#$count"
+        }
+    }
     val contentRevision = (transcript.lastOrNull()?.message?.hashCode() ?: 0) * 31 +
             streamingReplies.sumOf { it.text.length + it.innerThought.length } * 17 +
             modelReasoning.length * 13 +
             (pendingUserMessage?.let { 31 * it.status.hashCode() + it.statusText.hashCode() } ?: 0)
-    val firstKey = transcript.firstOrNull()?.transcriptKey().orEmpty()
+    val firstKey = transcriptKeys.firstOrNull().orEmpty()
+    val latestAssistantKey = latestAssistantIndex.takeIf { it in transcriptKeys.indices }?.let { transcriptKeys[it] }
+    var lastAutoSpokenKey by remember(session.sessionId) { mutableStateOf(latestAssistantKey) }
+    LaunchedEffect(
+        latestAssistantKey,
+        continuousObserveActive,
+        displayPreferences.ttsEnabled,
+        displayPreferences.ttsAutoPlayObserve,
+    ) {
+        if (latestAssistantKey == null) return@LaunchedEffect
+        if (
+            continuousObserveActive &&
+            displayPreferences.ttsEnabled &&
+            displayPreferences.ttsAutoPlayObserve &&
+            latestAssistantKey != lastAutoSpokenKey
+        ) {
+            lastAutoSpokenKey = latestAssistantKey
+            val reply = transcript.getOrNull(latestAssistantIndex)
+            if (reply != null && reply.message.isNotBlank()) {
+                tts.speak(
+                    id = latestAssistantKey,
+                    text = reply.message,
+                    speed = displayPreferences.ttsSpeechRate,
+                )
+            }
+        } else {
+            lastAutoSpokenKey = latestAssistantKey
+        }
+    }
     val onlyOpening = readingLayout && session.cardGreetingIndex != null && session.transcriptCount <= 1 &&
         transcript.size == 1 && visibleCount == 1 && !sending
     LaunchedEffect(visibleCount, contentRevision, sending, firstKey, onlyOpening) {
@@ -300,12 +359,15 @@ internal fun Transcript(
 
             itemsIndexed(
                 items = transcript,
-                key = { _, item -> item.transcriptKey() },
+                key = { index, _ -> transcriptKeys[index] },
             ) { index, item ->
+                val itemKey = transcriptKeys[index]
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     TranscriptBubble(
                         item = item,
+                        itemKey = itemKey,
                         avatarBytes = avatarBytes,
+                        avatarBitmaps = avatarBitmaps,
                         displayPreferences = displayPreferences,
                         actionsEnabled = actionsEnabled,
                         includeInnerThoughts = includeInnerThoughts,
@@ -313,17 +375,19 @@ internal fun Transcript(
                         canRegenerate = index == latestAssistantIndex && !sending,
                         isSpeaking = isSpeaking,
                         speakingId = speakingId,
-                        onSpeak = {
-                            val key = item.transcriptKey()
-                            if (isSpeaking && speakingId == key) {
-                                tts.stop()
-                            } else {
-                                tts.speak(
-                                    id = key,
-                                    text = item.message,
-                                )
+                        onSpeak = if (displayPreferences.ttsEnabled) {
+                            {
+                                if (isSpeaking && speakingId == itemKey) {
+                                    tts.stop()
+                                } else {
+                                    tts.speak(
+                                        id = itemKey,
+                                        text = item.message,
+                                        speed = displayPreferences.ttsSpeechRate,
+                                    )
+                                }
                             }
-                        },
+                        } else null,
                         onCopy = {
                             scrollScope.launch {
                                 clipboardWriter(item.message)
@@ -421,6 +485,7 @@ internal fun Transcript(
                         role = item.role,
                     ),
                     avatarBytes = avatarBytes,
+                    avatarBitmaps = avatarBitmaps,
                     displayPreferences = displayPreferences,
                     actionsEnabled = false,
                     includeInnerThoughts = includeInnerThoughts,

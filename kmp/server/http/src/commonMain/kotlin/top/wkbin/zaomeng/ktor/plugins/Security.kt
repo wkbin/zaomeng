@@ -43,8 +43,14 @@ fun Application.configureSecurity(authToken: String) {
         val isProtectedPath = path.startsWith("/api/web/") && path != "/api/web/health"
 
         if (isProtectedPath && authToken.isNotBlank()) {
-            val authorization = call.request.header(HttpHeaders.Authorization)
-            val token = authorization?.removePrefix("Bearer ")?.trim()
+            val authorization = call.request.header(HttpHeaders.Authorization)?.trim()
+            val token = if (authorization != null && authorization.length > 7 &&
+                authorization.startsWith("Bearer ", ignoreCase = true)
+            ) {
+                authorization.substring(7).trim()
+            } else {
+                null
+            }
 
             if (token != authToken) {
                 call.response.headers.append(HttpHeaders.WWWAuthenticate, "Bearer")

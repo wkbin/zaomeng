@@ -7,6 +7,7 @@ import io.github.vinceglb.filekit.readBytes
 import io.github.vinceglb.filekit.dialogs.FileKitType
 import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 选择任意文档文件，回调文件名与字节内容（FileKit 三端原生对话框）。
@@ -26,7 +27,11 @@ fun rememberDocumentPicker(
             onCancelled()
         } else {
             scope.launch {
-                runCatching { file.name to file.readBytes() }
+                runCatching {
+                    withContext(platformIoDispatcher) {
+                        file.name to file.readBytes()
+                    }
+                }
                     .onSuccess { (name, bytes) -> onPicked(name, bytes) }
                     .onFailure { onCancelled() }
             }

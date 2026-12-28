@@ -7,7 +7,12 @@ import org.jetbrains.skia.Image
 import top.wkbin.zaomeng.platform.SillyTavernPng
 
 actual fun decodeImageBitmap(bytes: ByteArray): ImageBitmap? = try {
-    Image.makeFromEncoded(bytes).toComposeImageBitmap()
+    val image = Image.makeFromEncoded(bytes)
+    try {
+        image.toComposeImageBitmap()
+    } finally {
+        image.close()
+    }
 } catch (error: Throwable) {
     null
 }

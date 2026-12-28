@@ -318,4 +318,63 @@ class DialogueSpeakerContractTest {
             directory.toFile().deleteRecursively()
         }
     }
+
+    @Test
+    fun `session state presence and numeric progression deserialize without extra json quotes`() = runBlocking {
+        val directory = createTempDirectory("session-state-progress")
+        try {
+            val storage = StorageService(directory.toString().toPath())
+            val runManifest = buildJsonObject {
+                put("run_id", "run-state")
+                put("artifact_index", buildJsonObject {
+                    put("characters", buildJsonArray {
+                        add(buildJsonObject { put("name", "林黛玉") })
+                        add(buildJsonObject { put("name", "贾宝玉") })
+                    })
+                })
+            }
+            val session = buildJsonObject {
+                put("session_id", "sess-state")
+                put("mode", "observe")
+                put("participants", buildJsonArray {
+                    add(JsonPrimitive("林黛玉"))
+                    add(JsonPrimitive("贾宝玉"))
+                })
+                put("state", buildJsonObject {
+                    put("scene", buildJsonObject {
+                        put("location", "潇湘馆")
+                        put("time_hint", "")
+                    })
+                    put("presence", buildJsonObject {
+                        put("present_participants", buildJsonArray {
+                            add(JsonPrimitive("林黛玉"))
+                        })
+                    })
+                    put("progression", buildJsonObject {
+                        put("turns_in_current_scene", 4)
+                        put("beat_maturity", 2)
+                        put("should_offer_scene_shift", false)
+                    })
+                })
+            }
+
+            val payload = DialoguePayloadBuilder(storage).buildTurnPayload(
+                runManifest = runManifest,
+                session = session,
+                turnId = "turn-1",
+                message = "今日风急。",
+            )
+            val input = payload["input"] as Map<*, *>
+            val sceneProgress = payload["scene_progress"] as Map<*, *>
+
+            assertEquals(listOf("林黛玉"), input["allowed_responders"])
+            assertEquals("潇湘馆", sceneProgress["location"])
+            assertFalse(sceneProgress.containsKey("time_hint"), "blank string in state.scene must not become literal \"\"")
+            assertEquals(4, sceneProgress["turns_in_current_scene"])
+            assertEquals(2, sceneProgress["beat_maturity"])
+            assertFalse(sceneProgress.containsKey("should_offer_scene_shift"))
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
 }

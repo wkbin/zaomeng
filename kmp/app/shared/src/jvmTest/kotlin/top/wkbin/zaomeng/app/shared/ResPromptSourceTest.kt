@@ -1,6 +1,8 @@
 package top.wkbin.zaomeng.app.shared
 
+import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -38,5 +40,36 @@ class ResPromptSourceTest {
     @Test
     fun missingPromptReturnsNull() {
         assertNull(source.read("dialogue/not-exist.yaml"))
+    }
+
+    @Test
+    fun allPromptsStayInSyncAcrossSourceAndroidAssetsAndComposeResources() {
+        val repoRoot = generateSequence(File(System.getProperty("user.dir")).canonicalFile) { it.parentFile }
+            .firstOrNull { File(it, "prompts").isDirectory && File(it, "kmp").isDirectory }
+            ?: return
+        val promptsRoot = File(repoRoot, "prompts")
+        val androidAssetsRoot = File(repoRoot, "kmp/server/src/androidMain/assets")
+        val composePromptsRoot = File(repoRoot, "kmp/app/shared/src/commonMain/composeResources/files/prompts")
+
+        val sourceFiles = promptsRoot.walkTopDown()
+            .filter { it.isFile && it.extension in setOf("yaml", "md") && it.name !in setOf("AGENTS.md", "README.md") }
+            .map { it.relativeTo(promptsRoot).invariantSeparatorsPath }
+            .sorted()
+            .toList()
+        assertTrue(sourceFiles.isNotEmpty(), "prompts/ 应包含内置提示词文件")
+
+        fun File.readNormalized(): String = readText().replace("\r\n", "\n")
+
+        for (rel in sourceFiles) {
+            val expected = File(promptsRoot, rel).readNormalized()
+            val androidFile = File(androidAssetsRoot, rel)
+            val composeFile = File(composePromptsRoot, rel)
+            assertTrue(androidFile.isFile, "Android assets 缺少提示词: $rel")
+            assertTrue(composeFile.isFile, "composeResources 缺少提示词: $rel")
+            assertEquals(expected, androidFile.readNormalized(), "Android assets 提示词未同步: $rel")
+            assertEquals(expected, composeFile.readNormalized(), "composeResources 提示词未同步: $rel")
+            val packaged = assertNotNull(source.read(rel), "ResPromptSource 无法读取打包提示词: $rel")
+            assertEquals(expected, packaged.first.replace("\r\n", "\n"), "打包进 jar 的提示词内容不一致: $rel")
+        }
     }
 }

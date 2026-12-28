@@ -164,7 +164,12 @@ class LocalBackendController(
     }
 
     private companion object {
-        /** 旧版本写死的默认值：视为未配置，改用随机 token。 */
-        val LEGACY_INSECURE_TOKENS = setOf("dev-token", "desktop-dev-token")
+        /** 旧版本或平台入口写死的默认值：视为未配置，改用进程内随机 token。 */
+        val LEGACY_INSECURE_TOKENS = setOf(
+            "dev-token",
+            "desktop-dev-token",
+            "android-dev-token",
+            "ios-dev-token",
+        )
     }
 }

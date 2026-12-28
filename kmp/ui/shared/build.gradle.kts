@@ -32,6 +32,7 @@ kotlin {
         androidResources {
             enable = true
         }
+        withHostTest {}
     }
 
     sourceSets {
@@ -40,6 +41,7 @@ kotlin {
             implementation(project(":data:remote"))
             implementation(libs.bundles.compose.ui)
             implementation(libs.coui.nav)
+            implementation(libs.androidx.navigationevent.compose)
             implementation(libs.bundles.filekit.compose)
             implementation(libs.kotlinx.datetime)
             implementation(libs.kotlinx.io.okio)

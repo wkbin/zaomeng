@@ -480,21 +480,25 @@ internal class ChatToolsDelegate(
                         toolOptions = choiceOptions,
                         notice = result.notice,
                     )
-                    refreshedSession != null -> it.copy(
-                        session = refreshedSession,
-                        draft = result.suggestion.ifBlank { it.draft },
-                        draftSpeakerOverride = result.character.ifBlank {
-                            it.draftSpeakerOverride
-                        },
-                        messageKind = if (result.character.isNotBlank()) "dialogue" else it.messageKind,
-                        notice = result.notice.ifBlank {
-                            if (result.character.isNotBlank()) {
-                                "已生成「${result.character}」的回复，将以该人物身份发送。"
-                            } else {
-                                "「${action.title}」已更新当前会话。"
-                            }
-                        },
-                    )
+                    refreshedSession != null -> {
+                        val (mergedSession, nextOffset) = mergeUpdatedSession(it, refreshedSession)
+                        it.copy(
+                            session = mergedSession,
+                            earlierNextOffset = nextOffset,
+                            draft = result.suggestion.ifBlank { it.draft },
+                            draftSpeakerOverride = result.character.ifBlank {
+                                it.draftSpeakerOverride
+                            },
+                            messageKind = if (result.character.isNotBlank()) "dialogue" else it.messageKind,
+                            notice = result.notice.ifBlank {
+                                if (result.character.isNotBlank()) {
+                                    "已生成「${result.character}」的回复，将以该人物身份发送。"
+                                } else {
+                                    "「${action.title}」已更新当前会话。"
+                                }
+                            },
+                        )
+                    }
                     suggestionOptions.isNotEmpty() -> it.copy(
                         toolOptionsTitle = action.title,
                         toolOptions = suggestionOptions,
@@ -592,10 +596,12 @@ internal class ChatToolsDelegate(
             return
         }
         updateState {
+            val (mergedSession, nextOffset) = mergeUpdatedSession(it, session)
             it.copy(
-                runId = session.runId.ifBlank { it.runId },
-                sessionId = session.sessionId.ifBlank { it.sessionId },
-                session = session,
+                runId = mergedSession.runId.ifBlank { it.runId },
+                sessionId = mergedSession.sessionId.ifBlank { it.sessionId },
+                session = mergedSession,
+                earlierNextOffset = nextOffset,
                 sendOutcomeUnknown = false,
                 sendBaselineTranscript = null,
                 memorySaveRevision = if (memorySaved) {
@@ -700,4 +706,49 @@ internal class ChatToolsDelegate(
             }
         }
     }
+}
+
+/**
+ * 合并工具/插件返回的会话对象，避免仅返回有界 manifest 尾部（或轻量空 transcript）的接口
+ * 冲掉用户已向上分页加载的历史消息，或让 `earlierNextOffset` 与 `transcript.size` 脱节产生漏页空洞。
+ */
+internal fun mergeUpdatedSession(
+    state: ChatUiState,
+    incoming: DialogueSessionDto,
+): Pair<DialogueSessionDto, Int?> {
+    val current = state.session
+    if (current == null || (incoming.sessionId.isNotBlank() && incoming.sessionId != current.sessionId)) {
+        return incoming to incoming.transcript.size.takeIf { it < incoming.transcriptCount }
+    }
+    if (incoming.revision == current.revision) {
+        val preservedTranscript = if (current.transcript.isNotEmpty() || incoming.transcript.isEmpty()) {
+            current.transcript
+        } else {
+            incoming.transcript
+        }
+        val total = maxOf(incoming.transcriptCount, current.transcriptCount, preservedTranscript.size)
+        val offset = if (preservedTranscript === current.transcript) {
+            state.earlierNextOffset
+        } else {
+            preservedTranscript.size.takeIf { it < total }
+        }
+        return incoming.copy(
+            transcript = preservedTranscript,
+            transcriptCount = total,
+        ) to offset
+    }
+    val appendedCount = incoming.transcriptCount - current.transcriptCount
+    if (
+        appendedCount > 0 &&
+        current.transcript.isNotEmpty() &&
+        incoming.transcript.size >= appendedCount &&
+        current.transcript.size > incoming.transcript.size - appendedCount
+    ) {
+        val appended = incoming.transcript.takeLast(appendedCount)
+        val combined = current.transcript + appended
+        val nextOffset = state.earlierNextOffset?.let { it + appendedCount }
+            ?: combined.size.takeIf { it < incoming.transcriptCount }
+        return incoming.copy(transcript = combined) to nextOffset
+    }
+    return incoming to incoming.transcript.size.takeIf { it < incoming.transcriptCount }
 }

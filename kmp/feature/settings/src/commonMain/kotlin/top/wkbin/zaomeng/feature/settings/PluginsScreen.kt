@@ -45,6 +45,7 @@ import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.TextButton
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.Add
+import io.github.suqi8.coui.kmp.icon.extended.Create
 import io.github.suqi8.coui.kmp.icon.extended.Download
 import io.github.suqi8.coui.kmp.icon.extended.Info
 import io.github.suqi8.coui.kmp.icon.extended.Refresh
@@ -79,11 +80,15 @@ fun PluginsScreen(
     viewModel: PluginsViewModel = koinViewModel(),
     filesDir: Path,
     onBack: () -> Unit,
+    onOpenBuilder: (() -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var uninstallTarget by remember { mutableStateOf<PluginDto?>(null) }
-    val zipPicker = rememberZipFilePicker(filesDir) { filename, bytes ->
+    val zipPicker = rememberZipFilePicker(
+        filesDir = filesDir,
+        onError = viewModel::reportPackageReadError,
+    ) { filename, bytes ->
         scope.launch {
             runCatching { viewModel.inspectPackage(filename, bytes) }
                 .onFailure(viewModel::reportPackageReadError)
@@ -97,6 +102,14 @@ fun PluginsScreen(
         onBack = onBack,
         wide = isWideWindow(),
         actions = {
+            if (onOpenBuilder != null) {
+                IconButton(
+                    onClick = onOpenBuilder,
+                    enabled = !state.packageBusy && state.busyPluginId.isBlank(),
+                ) {
+                    Icon(COUIIcons.Create, contentDescription = "插件工坊")
+                }
+            }
             IconButton(
                 onClick = zipPicker,
                 enabled = !state.packageBusy && state.busyPluginId.isBlank(),

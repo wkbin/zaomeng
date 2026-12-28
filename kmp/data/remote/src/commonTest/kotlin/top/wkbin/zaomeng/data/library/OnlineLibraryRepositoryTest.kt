@@ -64,4 +64,19 @@ class OnlineLibraryRepositoryTest {
             ),
         )
     }
+
+    @Test
+    fun `streaming sha256Hex matches expected digest without loading file into ByteString`() {
+        val fs = okio.FileSystem.SYSTEM
+        val tempDir = okio.FileSystem.SYSTEM_TEMPORARY_DIRECTORY
+        val sampleFile = tempDir / "zaomeng-sha256-test-${kotlin.random.Random.nextInt(1_000_000)}.bin"
+        try {
+            val payload = "造梦在线书库流式哈希校验".encodeToByteArray()
+            fs.write(sampleFile) { write(payload) }
+            val expected = okio.ByteString.of(*payload).sha256().hex()
+            assertEquals(expected, OnlineLibraryRepository.sha256Hex(fs, sampleFile))
+        } finally {
+            runCatching { fs.delete(sampleFile) }
+        }
+    }
 }

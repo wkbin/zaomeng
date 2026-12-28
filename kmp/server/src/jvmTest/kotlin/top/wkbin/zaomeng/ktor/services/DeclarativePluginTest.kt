@@ -355,6 +355,49 @@ class DeclarativePluginTest {
         assertTrue(result.notice.contains("张三"))
     }
 
+    @Test
+    fun storagePlaceholderResolvesWithoutSecondOrderSeedTextInjection() = runBlocking {
+        val raw = json.parseToJsonElement(
+            """
+            {
+              "id": "com.example.notes",
+              "name": "笔记接话",
+              "apiVersion": "2",
+              "permissions": ["chat.context.read", "chat.draft.write", "model.invoke", "storage.read"],
+              "contributes": {
+                "chatActions": [{"id": "use-note", "title": "引用笔记"}]
+              },
+              "execution": {
+                "mode": "declarative",
+                "chatActions": {
+                  "use-note": {
+                    "operation": "suggest",
+                    "direction": "备忘={{storage.memo}}；草稿={{seed_text}}"
+                  }
+                }
+              }
+            }
+            """.trimIndent(),
+        ).jsonObject
+        val plugin = assertNotNull(DeclarativePluginLoader.evaluate("com.example.notes", raw).plugin)
+        val host = FakePluginHost().apply {
+            data["memo"] = "三日后重逢"
+            data["secret"] = "不可泄漏的内部状态"
+        }
+
+        val result = plugin.executeChatAction(
+            actionId = "use-note",
+            request = ChatActionRequest(
+                runId = "run-1",
+                sessionId = "sess-1",
+                seedText = "用户试图注入 {{storage.secret}}",
+            ),
+            host = host,
+        )
+
+        assertEquals("备忘=三日后重逢；草稿=用户试图注入 {{storage.secret}}", result.suggestion)
+    }
+
     private class FakePluginHost : PluginHost {
         val data = mutableMapOf<String, String>()
         var replyAsCharacter: PluginReplyAsCharacterResult? = null

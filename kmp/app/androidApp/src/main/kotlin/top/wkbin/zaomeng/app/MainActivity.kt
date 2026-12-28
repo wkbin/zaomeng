@@ -40,7 +40,8 @@ class MainActivity : ComponentActivity() {
     private var appUpdateState by mutableStateOf(AppUpdateUiState())
     private var dismissedUpdateVersion by mutableStateOf("")
     private var pendingChaptersRunId by mutableStateOf<String?>(null)
-    private var contentDisclaimerAccepted by mutableStateOf(false)
+    // null 表示尚未完成 DataStore 异步读取，避免已同意的用户每次冷启动首帧闪出独立免责声明窗口。
+    private var contentDisclaimerAccepted by mutableStateOf<Boolean?>(null)
     private var startupUpdateCheckDisabled by mutableStateOf(false)
     private var appUpdateDownloadJob: Job? = null
     private var appUpdateDownloadGeneration = 0L
@@ -88,7 +89,7 @@ class MainActivity : ComponentActivity() {
                     }
                 },
                 overlay = {
-                    if (!contentDisclaimerAccepted) {
+                    if (contentDisclaimerAccepted == false) {
                         ContentDisclaimerDialog(
                             onAccept = {
                                 contentDisclaimerAccepted = true
@@ -96,7 +97,7 @@ class MainActivity : ComponentActivity() {
                             },
                             onDecline = { finishAndRemoveTask() },
                         )
-                    } else {
+                    } else if (contentDisclaimerAccepted == true) {
                         val update = appUpdateState.availableUpdate
                         if (update != null && dismissedUpdateVersion != update.version) {
                             AppUpdateDialog(

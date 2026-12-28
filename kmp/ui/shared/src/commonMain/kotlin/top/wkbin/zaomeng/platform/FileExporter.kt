@@ -6,6 +6,7 @@ import io.github.vinceglb.filekit.sink
 import io.github.vinceglb.filekit.dialogs.FileKitDialogSettings
 import io.github.vinceglb.filekit.dialogs.compose.rememberFileSaverLauncher
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.io.okio.asOkioSink
 import okio.Sink
 import okio.buffer
@@ -30,7 +31,9 @@ fun rememberFileExporter(
         } else {
             scope.launch {
                 val saved = runCatching {
-                    file.sink().asOkioSink().buffer().use { onSave(it) }
+                    withContext(platformIoDispatcher) {
+                        file.sink().asOkioSink().buffer().use { onSave(it) }
+                    }
                     true
                 }.getOrDefault(false)
                 if (!saved) onCancelled()

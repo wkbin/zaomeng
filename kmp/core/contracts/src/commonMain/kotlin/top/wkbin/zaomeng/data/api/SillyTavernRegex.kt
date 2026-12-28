@@ -49,10 +49,12 @@ const val MAX_REGEX_FIND_LENGTH = 4_000
 const val MAX_REGEX_REPLACE_LENGTH = 8_000
 const val MAX_REGEX_TRIM_STRINGS = 32
 const val MAX_REGEX_TRIM_STRING_LENGTH = 500
+/** 单次执行外部角色卡正则脚本的文本长度安全上限（防止超长输入触发病态回溯卡死线程）。 */
+const val MAX_REGEX_INPUT_LENGTH = 64_000
 
 private val validFlagChars = setOf('g', 'm', 'i', 'x', 'X', 's', 'u', 'U', 'A', 'J')
 private val matchPlaceholderRegex = Regex("""\{\{match\}\}""", RegexOption.IGNORE_CASE)
-private val groupRefRegex = Regex("""\$(\d+)|\$<([^>]+)>""")
+private val groupRefRegex = Regex("""\$\$|\$&|\$(\d+)|\$<([^>]+)>""")
 
 private data class CompiledSillyTavernRegex(
     val regex: Regex,
@@ -153,8 +155,11 @@ fun isValidSillyTavernRegexPattern(raw: String): Boolean =
 private fun compileSillyTavernRegex(input: String): CompiledSillyTavernRegex? {
     if (input.isEmpty()) return null
     if (input.startsWith("/")) {
+        // Align with SillyTavern regexFromString (/(\/?)(.+)\1([a-z]*)/i):
+        // scan unescaped slashes outside `[...]` character classes and take the last valid `/flags` boundary.
         var index = 1
         var escaped = false
+        var inCharClass = false
         var closingSlash = -1
         while (index < input.length) {
             val ch = input[index]
@@ -162,9 +167,12 @@ private fun compileSillyTavernRegex(input: String): CompiledSillyTavernRegex? {
                 escaped = false
             } else if (ch == '\\') {
                 escaped = true
-            } else if (ch == '/') {
+            } else if (ch == '[' && !inCharClass) {
+                inCharClass = true
+            } else if (ch == ']' && inCharClass) {
+                inCharClass = false
+            } else if (ch == '/' && !inCharClass) {
                 closingSlash = index
-                break
             }
             index++
         }
@@ -205,9 +213,10 @@ fun applySillyTavernRegexScripts(
     isEdit: Boolean = false,
     depth: Int? = null,
 ): String {
-    if (rawString.isEmpty() || scripts.isEmpty()) return rawString
+    if (rawString.isEmpty() || rawString.length > MAX_REGEX_INPUT_LENGTH || scripts.isEmpty()) return rawString
     var current = rawString
     for (script in scripts) {
+        if (current.length > MAX_REGEX_INPUT_LENGTH) break
         if (script.disabled || script.findRegex.isBlank() || placement !in script.placement) continue
         val modeMatches = (script.markdownOnly && isMarkdown) ||
             (script.promptOnly && isPrompt) ||
@@ -245,9 +254,12 @@ private fun runSillyTavernRegexScript(
 
     fun formatMatch(match: MatchResult): String {
         val withGroups = groupRefRegex.replace(baseReplacement) { ref ->
+            val token = ref.value
+            if (token == "\$\$") return@replace "\$"
             val groupNum = ref.groupValues[1]
             val groupName = ref.groupValues[2]
             val captured = when {
+                token == "\$&" -> match.value
                 groupNum.isNotEmpty() -> {
                     val idx = groupNum.toIntOrNull()
                     when {

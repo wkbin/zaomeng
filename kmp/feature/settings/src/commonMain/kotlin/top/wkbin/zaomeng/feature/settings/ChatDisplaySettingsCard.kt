@@ -65,11 +65,13 @@ fun ChatDisplaySettingsCard(
     var backgroundBlurRadius by remember { mutableFloatStateOf(preferences.backgroundBlurRadius) }
     var fontSizeScale by remember { mutableFloatStateOf(preferences.fontSizeScale) }
     var compactMode by remember { mutableStateOf(preferences.compactMode) }
+    var ttsSpeechRate by remember { mutableFloatStateOf(preferences.ttsSpeechRate) }
 
     LaunchedEffect(preferences.backgroundOpacity) { backgroundOpacity = preferences.backgroundOpacity }
     LaunchedEffect(preferences.backgroundBlurRadius) { backgroundBlurRadius = preferences.backgroundBlurRadius }
     LaunchedEffect(preferences.fontSizeScale) { fontSizeScale = preferences.fontSizeScale }
     LaunchedEffect(preferences.compactMode) { compactMode = preferences.compactMode }
+    LaunchedEffect(preferences.ttsSpeechRate) { ttsSpeechRate = preferences.ttsSpeechRate }
 
     fun persist(change: suspend () -> Unit) {
         scope.launch {
@@ -196,6 +198,50 @@ fun ChatDisplaySettingsCard(
                             valueRange = 0f..32f,
                             valueText = "${backgroundBlurRadius.toInt()} dp",
                             enabled = !saving,
+                        )
+                    }
+                }
+            }
+        }
+
+        PreferenceCategory(title = "语音朗读")
+        Card(
+            modifier = Modifier
+                .padding(horizontal = AppDimens.screenPadding)
+                .padding(bottom = AppDimens.screenPadding),
+        ) {
+            CardListGroup {
+                item {
+                    SwitchPreference(
+                        title = "启用语音朗读",
+                        summary = "在角色回复旁显示朗读按钮，使用系统语音引擎播报台词。",
+                        checked = preferences.ttsEnabled,
+                        enabled = !saving,
+                        onCheckedChange = { persist { preferencesRepository.setTtsEnabled(it) } },
+                    )
+                }
+                if (preferences.ttsEnabled) {
+                    item {
+                        SliderPreference(
+                            title = "朗读语速",
+                            summary = "调整语音播报速度（50%–200%）。",
+                            value = ttsSpeechRate,
+                            onValueChange = { ttsSpeechRate = it },
+                            onValueChangeFinished = {
+                                persist { preferencesRepository.setTtsSpeechRate(ttsSpeechRate) }
+                            },
+                            valueRange = 0.5f..2.0f,
+                            valueText = "${(ttsSpeechRate * 100).toInt()}%",
+                            enabled = !saving,
+                        )
+                    }
+                    item {
+                        SwitchPreference(
+                            title = "连续旁观自动朗读",
+                            summary = "开启旁观群聊连续推演时，自动朗读最新提交的角色台词。",
+                            checked = preferences.ttsAutoPlayObserve,
+                            enabled = !saving,
+                            onCheckedChange = { persist { preferencesRepository.setTtsAutoPlayObserve(it) } },
                         )
                     }
                 }

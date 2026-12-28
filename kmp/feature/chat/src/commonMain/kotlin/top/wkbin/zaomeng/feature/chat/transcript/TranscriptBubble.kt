@@ -77,6 +77,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -125,7 +126,9 @@ import kotlinx.serialization.json.jsonPrimitive
 @OptIn(ExperimentalFoundationApi::class)
 internal fun TranscriptBubble(
     item: TranscriptItemDto,
+    itemKey: String = item.transcriptKey(),
     avatarBytes: Map<String, ByteArray>,
+    avatarBitmaps: Map<String, ImageBitmap> = emptyMap(),
     displayPreferences: ChatDisplayPreferences,
     actionsEnabled: Boolean,
     includeInnerThoughts: Boolean,
@@ -165,7 +168,7 @@ internal fun TranscriptBubble(
         val body = COUITheme.textStyles.bodyXL
         val scale = displayPreferences.fontSizeScale
         val readingStyle = body.copy(fontSize = body.fontSize * scale, lineHeight = body.lineHeight * scale)
-        val isThisSpeaking = isSpeaking && speakingId == item.transcriptKey()
+        val isThisSpeaking = isSpeaking && speakingId == itemKey
         Box(Modifier.fillMaxWidth()) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
@@ -174,10 +177,12 @@ internal fun TranscriptBubble(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (!isScene) {
+                        val predecoded = avatarBitmaps[item.speaker]
                         ChatPersonaAvatar(
-                            bytes = avatarBytes[item.speaker],
+                            bytes = if (predecoded == null) avatarBytes[item.speaker] else null,
                             name = item.speaker,
                             modifier = Modifier.size(26.dp),
+                            predecodedBitmap = predecoded,
                         )
                     }
                     val speaker = if (isScene) {
@@ -366,10 +371,12 @@ internal fun TranscriptBubble(
     ) {
         if (!isUser) {
             Box(Modifier.size(40.dp)) {
+                val predecoded = avatarBitmaps[item.speaker]
                 ChatPersonaAvatar(
-                    bytes = avatarBytes[item.speaker],
+                    bytes = if (predecoded == null) avatarBytes[item.speaker] else null,
                     name = item.speaker,
                     modifier = Modifier.size(40.dp),
+                    predecodedBitmap = predecoded,
                 )
                 EmotionBadge(
                     innerThought = item.innerThought,
@@ -390,7 +397,7 @@ internal fun TranscriptBubble(
                         color = COUITheme.colorScheme.labelSecondary,
                     )
                     if (onSpeak != null && !streaming) {
-                        val isThisSpeaking = isSpeaking && speakingId == item.transcriptKey()
+                        val isThisSpeaking = isSpeaking && speakingId == itemKey
                         IconButton(
                             onClick = onSpeak,
                             modifier = Modifier

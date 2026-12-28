@@ -2,6 +2,7 @@ package top.wkbin.zaomeng.app.desktop
 
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +65,9 @@ fun main() {
             val scope = rememberCoroutineScope()
             val openUrl = rememberOpenExternalUrl()
             val updateClient = remember { HttpClient(createHttpClientEngine()) }
+            DisposableEffect(updateClient) {
+                onDispose { updateClient.close() }
+            }
             var appUpdateState by remember { mutableStateOf(AppUpdateUiState()) }
             var dismissedUpdateVersion by remember { mutableStateOf<String?>(null) }
             var startupUpdateCheckDisabled by remember {
@@ -159,9 +163,9 @@ private fun applyNativeTitleBarTheme(window: java.awt.Window, dark: Boolean) {
     if (!os.contains("win")) return
     if (window !is java.awt.Frame) return
     runCatching {
-        val title = window.title ?: return
-        val hwnd = User32.INSTANCE.FindWindow(null, title)
-        if (hwnd == null || hwnd.pointer == Pointer.NULL) return
+        val pointer = Native.getComponentPointer(window)
+        if (pointer == null || pointer == Pointer.NULL) return
+        val hwnd = WinDef.HWND(pointer)
         val value = IntByReference(if (dark) 1 else 0)
         // DWMWA_USE_IMMERSIVE_DARK_MODE = 20（Win10 1903+）；旧版为 19，失败时回退
         val result = NativeDwmapi.INSTANCE.DwmSetWindowAttribute(

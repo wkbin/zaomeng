@@ -41,8 +41,11 @@ internal fun Route.worldBookRoutes(service: SillyTavernImport) {
         }
         get("/{book_id}/export") {
             val bookId = requireNotNull(call.parameters["book_id"])
-            call.response.headers.append(HttpHeaders.ContentDisposition, "attachment; filename=world-book.json")
-            call.libraryResponse { service.library.exportBook(bookId) }
+            call.libraryResponse {
+                service.library.exportBook(bookId).also {
+                    call.response.headers.append(HttpHeaders.ContentDisposition, "attachment; filename=world-book.json")
+                }
+            }
         }
     }
     route("/api/web/runs/{run_id}/world-books") {
@@ -60,10 +63,11 @@ internal fun Route.worldBookRoutes(service: SillyTavernImport) {
             }
         }
         get("/{source}/export") {
-            call.response.headers.append(HttpHeaders.ContentDisposition, "attachment; filename=world-book.json")
             call.worldBookResponse { runId ->
                 val source = requireNotNull(call.parameters["source"])
-                service.exportWorldBook(runId, source)
+                service.exportWorldBook(runId, source).also {
+                    call.response.headers.append(HttpHeaders.ContentDisposition, "attachment; filename=world-book.json")
+                }
             }
         }
         post("/test") {

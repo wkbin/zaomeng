@@ -3,7 +3,6 @@ import top.wkbin.zaomeng.ktor.http.respondError
 
 import io.ktor.http.*
 import io.ktor.server.application.*
-import io.ktor.server.auth.*
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
@@ -16,12 +15,12 @@ import top.wkbin.zaomeng.ktor.utils.SseEncoder
 /**
  * 对话建议路由
  *
- * 处理对话建议和联想请求
+ * 处理对话建议和联想请求（认证统一由 configureSecurity 的 /api/web/ 管道拦截器处理，
+ * 避免 authToken 为空未安装 Authentication 插件时启动报错）。
  */
 fun Route.suggestionsRoutes(suggestionsService: SuggestionsService) {
-    authenticate {
-        // POST /api/web/runs/{run_id}/dialogue/sessions/{session_id}/suggestions
-        post("/api/web/runs/{run_id}/dialogue/sessions/{session_id}/suggestions") {
+    // POST /api/web/runs/{run_id}/dialogue/sessions/{session_id}/suggestions
+    post("/api/web/runs/{run_id}/dialogue/sessions/{session_id}/suggestions") {
             val runId = call.parameters["run_id"] ?: run {
                 call.respondError(HttpStatusCode.BadRequest, "Missing run_id")
                 return@post
@@ -131,10 +130,9 @@ fun Route.suggestionsRoutes(suggestionsService: SuggestionsService) {
                 )
             } catch (e: Exception) {
                 call.application.log.error("Error generating associations", e)
-                call.respondError(HttpStatusCode.InternalServerError, (e.message ?: "Internal server error"))
+                call.respondError(HttpStatusCode.InternalServerError, "Failed to generate associations")
             }
         }
-    }
 }
 
 @Serializable

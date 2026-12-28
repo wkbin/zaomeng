@@ -3,6 +3,7 @@ package top.wkbin.zaomeng.platform
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.darwin.Darwin
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.headers
 import io.ktor.client.request.preparePost
 import io.ktor.client.request.setBody
@@ -18,7 +19,14 @@ import kotlin.coroutines.ContinuationInterceptor
 actual fun createHttpClientEngine(): HttpClientEngine = Darwin.create()
 
 private val streamingHttpClient by lazy {
-    HttpClient(Darwin) { expectSuccess = false }
+    HttpClient(Darwin) {
+        expectSuccess = false
+        install(HttpTimeout) {
+            connectTimeoutMillis = 30_000
+            requestTimeoutMillis = 0
+            socketTimeoutMillis = 5 * 60 * 1000
+        }
+    }
 }
 
 actual suspend fun <T> withStreamingHttpPost(

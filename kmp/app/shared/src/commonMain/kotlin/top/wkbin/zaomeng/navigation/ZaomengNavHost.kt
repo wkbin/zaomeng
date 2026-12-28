@@ -58,6 +58,8 @@ import top.wkbin.zaomeng.feature.crossover.CrossoverViewModel
 import top.wkbin.zaomeng.feature.library.OnlineLibraryScreen
 import top.wkbin.zaomeng.feature.library.OnlineLibraryViewModel
 import top.wkbin.zaomeng.feature.persona.PersonaScreen
+import top.wkbin.zaomeng.feature.pluginbuilder.PluginBuilderScreen
+import top.wkbin.zaomeng.feature.pluginbuilder.PluginBuilderViewModel
 import top.wkbin.zaomeng.feature.relations.RelationsScreen
 import top.wkbin.zaomeng.feature.relations.RelationsViewModel
 import top.wkbin.zaomeng.feature.storyrecap.StoryRecapScreen
@@ -223,6 +225,14 @@ fun ZaomengNavHost(
             entry(PluginsDestination) {
                 PluginsScreen(
                     filesDir = platform.filesDir,
+                    onBack = popBack,
+                    onOpenBuilder = { backStack.add(PluginBuilderDestination) },
+                )
+            }
+            entry(PluginBuilderDestination) {
+                val viewModel: PluginBuilderViewModel = koinViewModel()
+                PluginBuilderScreen(
+                    viewModel = viewModel,
                     onBack = popBack,
                 )
             }

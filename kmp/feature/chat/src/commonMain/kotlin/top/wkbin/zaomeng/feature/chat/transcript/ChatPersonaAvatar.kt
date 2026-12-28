@@ -66,6 +66,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -112,13 +113,14 @@ internal fun ChatPersonaAvatar(
     bytes: ByteArray?,
     name: String,
     modifier: Modifier = Modifier,
+    predecodedBitmap: ImageBitmap? = null,
 ) {
     Surface(
         modifier = modifier.clip(androidx.compose.foundation.shape.CircleShape),
         shape = androidx.compose.foundation.shape.CircleShape,
         color = COUITheme.colorScheme.containerThemeHalftone,
     ) {
-        val bitmap = remember(bytes) { bytes?.let { decodeImageBitmap(it) } }
+        val bitmap = predecodedBitmap ?: remember(bytes) { bytes?.let { decodeImageBitmap(it) } }
         if (bitmap == null) {
             Box(contentAlignment = Alignment.Center) {
                 val initial = name.trim().take(1)

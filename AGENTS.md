@@ -63,10 +63,11 @@
 
 ## 提示词同步
 
-对话等内置提示词同时存在于可编辑源目录和 Android 打包 assets 中。修改以下一侧时必须同步另一侧：
+对话与蒸馏等内置提示词同时存在于可编辑源目录、Android 打包 assets 以及 Desktop/iOS 打包的 `composeResources` 中。修改以下任一侧时必须三端同步（由 `ResPromptSourceTest` 自动校验一致性）：
 
 - `prompts/**`
 - `kmp/server/src/androidMain/assets/**`
+- `kmp/app/shared/src/commonMain/composeResources/files/prompts/**`
 
 结构化输出提示必须明确：输出形状、必填字段、是否允许 Markdown 围栏、是否允许前后缀文字。新增 JSON 模型任务时，在调用处启用提供商支持的结构化约束，并为不支持该能力的兼容端保留严格提示词和解析校验。
 

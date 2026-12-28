@@ -171,7 +171,9 @@ fun AppearanceSettingsScreen(
                         ListPreference(
                             title = "主题色",
                             entries = themeColorEntries,
-                            selectedIndex = ThemeSeedColor.entries.indexOfFirst { it.argb == themeSeedColorArgb },
+                            selectedIndex = ThemeSeedColor.entries
+                                .indexOfFirst { it.argb == themeSeedColorArgb }
+                                .let { if (it >= 0) it else 0 },
                             cancelButtonText = "取消",
                             startAction = {
                                 Box(Modifier.size(20.dp).background(COUITheme.colorScheme.primary, CircleShape))

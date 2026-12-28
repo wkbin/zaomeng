@@ -159,7 +159,7 @@ fun ChatScreen(
     }
 
     LaunchedEffect(runId, sessionId) {
-        viewModel.load(runId, sessionId, force = true)
+        viewModel.load(runId, sessionId, force = false)
     }
     DisposableEffect(lifecycleOwner, runId, sessionId) {
         val observer = LifecycleEventObserver { _, event ->
@@ -327,6 +327,7 @@ fun ChatScreen(
                                 streamingReplies = state.streamingReplies,
                                 pendingUserMessage = state.pendingUserMessage,
                                 displayPreferences = state.chatDisplay,
+                                continuousObserveActive = state.continuousObserveEnabled,
                                 readingLayout = readingLayout,
                                 actionsEnabled = state.canUseTools,
                                 includeInnerThoughts = state.includeInnerThoughts,

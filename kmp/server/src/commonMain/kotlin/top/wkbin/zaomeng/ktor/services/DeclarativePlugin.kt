@@ -584,6 +584,11 @@ private fun renderTemplate(
 private fun usesStorageRead(vararg templates: String): Boolean =
     templates.any { declarativeStoragePlaceholder.containsMatchIn(it) }
 
+/**
+ * 单遍解析声明式模板占位符：
+ * - 避免先走无存储感知的替换把 `{{storage.<key>}}` 清空成 `""`；
+ * - 避免用户输入 `seed_text` / `direction` 中携带 `{{storage.<key>}}` 造成二次模板注入越权读。
+ */
 private suspend fun resolveTemplate(
     template: String,
     seedText: String,
@@ -592,14 +597,24 @@ private suspend fun resolveTemplate(
     host: PluginHost,
     pluginId: String,
 ): String {
-    val rendered = renderTemplate(template, seedText, direction, config)
     val result = StringBuilder()
     var cursor = 0
-    for (match in declarativeStoragePlaceholder.findAll(rendered)) {
-        result.append(rendered, cursor, match.range.first)
-        result.append(host.readPluginData(pluginId, match.groupValues[1].trim()).orEmpty())
+    for (match in declarativePlaceholder.findAll(template)) {
+        result.append(template, cursor, match.range.first)
+        val key = match.groupValues[1].trim()
+        val replacement = when {
+            key == "seed_text" -> seedText
+            key == "direction" -> direction
+            key.startsWith("config.") -> config[key.removePrefix("config.")]?.toString().orEmpty()
+            key.startsWith("storage.") -> {
+                val storageKey = key.removePrefix("storage.").trim()
+                if (storageKey.isNotEmpty()) host.readPluginData(pluginId, storageKey).orEmpty() else ""
+            }
+            else -> ""
+        }
+        result.append(replacement)
         cursor = match.range.last + 1
     }
-    result.append(rendered, cursor, rendered.length)
-    return result.toString()
+    result.append(template, cursor, template.length)
+    return result.toString().trim()
 }

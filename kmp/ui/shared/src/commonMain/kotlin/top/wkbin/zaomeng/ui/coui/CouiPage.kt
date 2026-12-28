@@ -15,11 +15,14 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -234,7 +237,8 @@ fun CouiPageScaffold(
         floatingToolbarPosition = floatingToolbarPosition,
         snackbarHost = { if (snackbarHostState != null) SnackbarHost(state = snackbarHostState) },
         contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
-            .union(navigationInsets),
+            .union(navigationInsets)
+            .union(WindowInsets.ime),
     ) { innerPadding ->
         val padding = remember(innerPadding, contentTopSpacing, contentBottomSpacing) {
             PageContentPadding(innerPadding, contentTopSpacing, contentBottomSpacing)
@@ -453,7 +457,11 @@ fun CouiBottomBar(
         modifier = modifier.fillMaxWidth(),
         color = COUITheme.colorScheme.bottomBar,
     ) {
-        Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
+        ) {
             HorizontalDivider()
             Box(
                 modifier = Modifier.fillMaxWidth(),

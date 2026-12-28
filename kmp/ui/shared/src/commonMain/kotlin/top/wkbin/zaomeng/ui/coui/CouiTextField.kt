@@ -3,7 +3,7 @@ package top.wkbin.zaomeng.ui.coui
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,18 +54,42 @@ fun CouiTextField(
     trailingIcon: @Composable (() -> Unit)? = null,
     onTextLayout: (androidx.compose.ui.text.TextLayoutResult) -> Unit = {},
 ) {
-    var fieldValue by remember { mutableStateOf(TextFieldValue(text = value, selection = TextRange(value.length))) }
-    // 外部改写内容时同步进来；光标落到末尾，避免残留的旧选区越界。
-    LaunchedEffect(value) {
-        if (fieldValue.text != value) {
-            fieldValue = TextFieldValue(text = value, selection = TextRange(value.length))
+    var textFieldValueState by remember {
+        mutableStateOf(TextFieldValue(text = value, selection = TextRange(value.length)))
+    }
+    // 组合期同步对齐外部 String（对齐 Compose BasicTextField(String) 标准写法）：
+    // 1. 用户正常输入（含中文拼音预编辑 composition）时 value == textFieldValueState.text，完整保留选区与 IME 组合态；
+    // 2. 调用方拒绝/过滤了本次字符时（value 未变），同步回退显示文本且不越界；
+    // 3. 外部向空输入框填入建议/模板时，光标自动落到新文本末尾。
+    val textFieldValue = if (textFieldValueState.text == value) {
+        textFieldValueState
+    } else {
+        val nextSelection = if (textFieldValueState.text.isEmpty() && value.isNotEmpty()) {
+            TextRange(value.length)
+        } else {
+            TextRange(
+                textFieldValueState.selection.start.coerceIn(0, value.length),
+                textFieldValueState.selection.end.coerceIn(0, value.length),
+            )
+        }
+        TextFieldValue(text = value, selection = nextSelection, composition = null)
+    }
+    SideEffect {
+        if (textFieldValue.selection != textFieldValueState.selection ||
+            textFieldValue.composition != textFieldValueState.composition ||
+            textFieldValue.text != textFieldValueState.text
+        ) {
+            textFieldValueState = textFieldValue
         }
     }
+    var lastTextValue by remember(value) { mutableStateOf(value) }
     TextField(
-        value = fieldValue,
+        value = textFieldValue,
         onValueChange = { updated ->
-            fieldValue = updated
-            if (updated.text != value) {
+            textFieldValueState = updated
+            val stringChangedSinceLastInvocation = lastTextValue != updated.text
+            lastTextValue = updated.text
+            if (stringChangedSinceLastInvocation) {
                 onValueChange(updated.text)
             }
         },
